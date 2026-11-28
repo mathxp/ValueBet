@@ -120,7 +120,10 @@ def _valor_ataque_defensa(partido: Partido, es_local: bool) -> tuple[float, floa
     goles_favor = goles_local if es_local else goles_visitante
     goles_contra = goles_visitante if es_local else goles_local
 
-    proxy_xg = partido.metricas_avanzadas.get("proxy_xg")
+    if hasattr(partido, "proxy_xg_anot"):
+        proxy_xg = partido.proxy_xg_anot  # cargado liviano (ver _cargar_finalizados)
+    else:
+        proxy_xg = partido.metricas_avanzadas.get("proxy_xg")
     if not proxy_xg:
         return float(goles_favor), float(goles_contra)
 
@@ -136,61 +139,78 @@ def _valor_ataque_defensa(partido: Partido, es_local: bool) -> tuple[float, floa
     return valor_favor, valor_contra
 
 
-# Historial precargado en memoria (ver `historial_precargado`): el backtest
-# evalúa ~1.200 partidos y, sin esto, descargaba el historial completo de la
-# base en cada uno (~3 s por partido contra Neon => ~1 hora).
-_precargado: list[Partido] | None = None
+# --------------------------------------------------------------------------
+# Historial de partidos finalizados: carga LIVIANA y cacheada en memoria.
+#
+# Antes, cada llamada descargaba todos los partidos con sus JSON completos
+# (metricas_avanzadas, contexto) y los equipos con su metadata: ~1.4 MB por
+# carga, decenas de cargas por corrida del pipeline -> se agotó la
+# transferencia mensual del plan gratuito de Neon (nov-2026). Ahora:
+#   * solo se traen las columnas que usa el modelo (~0.2 MB) y el proxy_xg
+#     como anotación (sin el resto del JSON);
+#   * se guarda en memoria y solo se vuelve a descargar si cambió algo
+#     (huella = cantidad de finalizados + última modificación, 1 consulta mínima).
+# --------------------------------------------------------------------------
+_cache_historial: dict = {"huella": None, "partidos": []}
+
+
+def _huella_finalizados():
+    from django.db.models import Count, Max
+
+    agg = Partido.objects.filter(estado=Partido.Estado.FINALIZADO).aggregate(n=Count("id"), m=Max("actualizado_en"))
+    return agg["n"], agg["m"]
+
+
+def _cargar_finalizados() -> list[Partido]:
+    from django.db.models.fields.json import KeyTransform
+
+    huella = _huella_finalizados()
+    if _cache_historial["huella"] == huella:
+        return _cache_historial["partidos"]
+    partidos = list(
+        Partido.objects.filter(estado=Partido.Estado.FINALIZADO)
+        .select_related("equipo_local", "equipo_visitante")
+        .only(
+            "id",
+            "liga",
+            "fecha_hora",
+            "resultado",
+            "equipo_local__id",
+            "equipo_local__api_football_id",
+            "equipo_visitante__id",
+            "equipo_visitante__api_football_id",
+        )
+        .annotate(proxy_xg_anot=KeyTransform("proxy_xg", "metricas_avanzadas"))
+        .order_by("-fecha_hora")
+    )
+    _cache_historial.update(huella=huella, partidos=partidos)
+    return partidos
 
 
 class historial_precargado:
-    """Context manager: carga una vez los partidos finalizados y filtra en memoria."""
+    """Compatibilidad: el historial ya queda cacheado en memoria (ver _cargar_finalizados)."""
 
     def __enter__(self):
-        global _precargado
-        _precargado = list(
-            Partido.objects.filter(estado=Partido.Estado.FINALIZADO)
-            .select_related("equipo_local", "equipo_visitante")
-            .order_by("-fecha_hora")
-        )
+        _cargar_finalizados()
         return self
 
     def __exit__(self, *exc):
-        global _precargado
-        _precargado = None
+        return False
 
 
 def _historial_finalizados(liga: str = "", hasta_fecha: datetime | None = None) -> list[Partido]:
     """
     `hasta_fecha`: si se da, solo considera partidos anteriores a esa fecha
-    (estrictamente) -- lo usa el backtesting (ml_models/management/commands/
-    backtest_modelo.py) para calcular el rating "como se veía" antes de un
-    partido histórico específico, sin usar información que en ese momento
-    todavía no existía (data leakage). En producción (hasta_fecha=None) se
-    usa todo el historial disponible, que es lo que ya hacía esta función.
+    (estrictamente) -- lo usa el backtesting para calcular el rating "como se
+    veía" antes de un partido histórico, sin datos del futuro (data leakage).
+    Sin `liga`: todas las competiciones salvo COPAS.
     """
-    if _precargado is not None:
-        return [
-            p
-            for p in _precargado
-            if (p.liga == liga if liga else p.liga not in COPAS)
-            and (hasta_fecha is None or p.fecha_hora < hasta_fecha)
-        ]
-    qs = Partido.objects.filter(estado=Partido.Estado.FINALIZADO).order_by("-fecha_hora")
-    if liga:
-        qs = qs.filter(liga=liga)
-    else:
-        qs = qs.exclude(liga__in=COPAS)
-    if hasta_fecha is not None:
-        qs = qs.filter(fecha_hora__lt=hasta_fecha)
-    # Sin tope: calcular_ratings() ya se autolimita por equipo (MAX_PARTIDOS_POR_EQUIPO),
-    # pero factor_localia() promedia sobre TODO lo que devuelva esta función -- un
-    # tope acá (antes [:1000], sin ningún comentario que explicara el número) le
-    # cortaba en silencio las temporadas más viejas a medida que la liga acumulaba
-    # historial, sesgando la ventaja de local hacia solo las últimas temporadas sin
-    # que nada lo avisara (ver HANDOFF_dataset_contexto.md, sección 2.1: con el tope
-    # daba ~28.1%, sin tope y con las 5 temporadas completas da ~28.9%, más parecido
-    # a la medición independiente del handoff que a las cifras de prompt.md 3.3).
-    return list(qs.select_related("equipo_local", "equipo_visitante"))
+    return [
+        p
+        for p in _cargar_finalizados()
+        if (p.liga == liga if liga else p.liga not in COPAS)
+        and (hasta_fecha is None or p.fecha_hora < hasta_fecha)
+    ]
 
 
 def calcular_ratings(liga: str = "", hasta_fecha: datetime | None = None) -> dict[int, RatingEquipo]:
