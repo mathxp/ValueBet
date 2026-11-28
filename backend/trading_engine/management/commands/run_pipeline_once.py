@@ -31,10 +31,15 @@ class Command(BaseCommand):
 
         horas = options["hours_ahead"]
 
+        # api-football es opcional: ESPN ya cubre fixtures, resultados y cuotas. Si
+        # la cuenta falla (cuota agotada, suspendida, sin key) el resto sigue igual.
         total_fixtures = 0
-        for league_id in settings.WATCHED_LEAGUES:
-            total_fixtures += fetch_upcoming_fixtures(league_id=league_id)
-        self.stdout.write(f"Fixtures sincronizados: {total_fixtures}")
+        try:
+            for league_id in settings.WATCHED_LEAGUES:
+                total_fixtures += fetch_upcoming_fixtures(league_id=league_id)
+            self.stdout.write(f"Fixtures api-football: {total_fixtures}")
+        except Exception as exc:  # noqa: BLE001
+            self.stderr.write(f"api-football no disponible (se sigue con ESPN): {exc}")
 
         # ESPN rellena resultados/fixtures que api-football (ventana +-1 día) no ve.
         from data_ingestion.espn import sincronizar_reciente
@@ -44,8 +49,11 @@ class Command(BaseCommand):
         except Exception as exc:  # noqa: BLE001 -- ESPN caído no debe frenar el resto
             self.stderr.write(f"ESPN no disponible: {exc}")
 
-        refresh_odds_for_live_window(minutes_ahead=horas * 60)
-        self.stdout.write("Cuotas actualizadas para partidos dentro de la ventana")
+        try:
+            refresh_odds_for_live_window(minutes_ahead=horas * 60)
+            self.stdout.write("Cuotas api-football actualizadas")
+        except Exception as exc:  # noqa: BLE001
+            self.stderr.write(f"Cuotas api-football no disponibles (se usan las de ESPN): {exc}")
 
         # La proyección es local (sin API): se calcula para 2 semanas, así la
         # página de Pronósticos muestra la fecha completa y no solo las próximas 24h.
