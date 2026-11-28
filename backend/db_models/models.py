@@ -336,6 +336,16 @@ class AnalisisPartido(models.Model):
                 total_real = goles_local + goles_visitante
                 resultado_real = "OVER" if total_real > linea else "UNDER"
                 self.prediccion_acertada = self.seleccion_evaluada == resultado_real
+            elif self.mercado == "DOBLE_OPORTUNIDAD":
+                # Antes no se evaluaba: las "gana o empata" quedaban sin acierto/fallo.
+                cubre = {"1X": (True, True, False), "X2": (False, True, True), "12": (True, False, True)}
+                local, empate, visita = cubre.get(self.seleccion_evaluada, (False, False, False))
+                if goles_local > goles_visitante:
+                    self.prediccion_acertada = local
+                elif goles_local == goles_visitante:
+                    self.prediccion_acertada = empate
+                else:
+                    self.prediccion_acertada = visita
 
             if self.recomendacion == self.Recomendacion.VALUE_BET:
                 self.recomendacion_acertada = self.prediccion_acertada

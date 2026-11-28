@@ -240,8 +240,36 @@ class OperacionViewSet(viewsets.ModelViewSet):
             "perdidas": finalizadas - ganadas,
             "anuladas": resueltas.filter(estado=Operacion.Estado.ANULADA).count(),
         }
-        # Últimos 10 resultados, del más antiguo al más reciente (para la "racha").
-        ultimas = list(resueltas.order_by("-actualizado_en").values_list("estado", flat=True)[:10])
+        # Combinadas resueltas cuentan igual que una apuesta simple.
+        comb = Combinada.objects.filter(
+            estado__in=[Combinada.Estado.GANADA, Combinada.Estado.PERDIDA, Combinada.Estado.ANULADA]
+        )
+        c_ganadas = comb.filter(estado=Combinada.Estado.GANADA).count()
+        c_perdidas = comb.filter(estado=Combinada.Estado.PERDIDA).count()
+        c_pnl = comb.aggregate(t=Sum("pnl"))["t"] or 0
+        c_apostado = comb.exclude(estado=Combinada.Estado.ANULADA).aggregate(t=Sum("stake"))["t"] or 0
+        agregados["pnl_total"] = float(agregados["pnl_total"] or 0) + float(c_pnl)
+        agregados["total_operaciones"] += Combinada.objects.exclude(
+            estado__in=[Combinada.Estado.RECOMENDADA, Combinada.Estado.DESCARTADA]
+        ).count()
+        apostado = float(apostado or 0) + float(c_apostado)
+        agregados["apostado"] = apostado or None
+        agregados["roi"] = agregados["pnl_total"] / apostado if apostado else None
+        ganadas_total = ganadas + c_ganadas
+        finalizadas_total = finalizadas + c_ganadas + c_perdidas
+        agregados["win_rate"] = (ganadas_total / finalizadas_total) if finalizadas_total else None
+        agregados["finalizadas"] = finalizadas_total
+        agregados["muestra_suficiente"] = finalizadas_total >= minimo_para_comparar
+        agregados["marca"] = {
+            "ganadas": ganadas_total,
+            "perdidas": finalizadas_total - ganadas_total,
+            "anuladas": agregados["marca"]["anuladas"] + comb.filter(estado=Combinada.Estado.ANULADA).count(),
+        }
+
+        # Últimos 10 resultados (simples y combinadas), del más antiguo al más reciente.
+        eventos = list(resueltas.order_by("-actualizado_en").values_list("actualizado_en", "estado")[:10])
+        eventos += list(comb.order_by("-actualizado_en").values_list("actualizado_en", "estado")[:10])
+        ultimas = [e for _, e in sorted(eventos, reverse=True)[:10]]
         agregados["racha"] = list(reversed(ultimas))
         return Response(agregados)
 
@@ -255,7 +283,7 @@ class CombinadaViewSet(viewsets.ModelViewSet):
 
     queryset = Combinada.objects.prefetch_related("patas__partido__equipo_local", "patas__partido__equipo_visitante").all()
     serializer_class = CombinadaSerializer
-    filterset_fields = {"estado": ["exact"]}
+    filterset_fields = {"estado": ["exact", "in"]}
 
     def _requiere_estado(self, combinada, estado_esperado):
         if combinada.estado != estado_esperado:

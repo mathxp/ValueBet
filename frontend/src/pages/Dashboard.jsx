@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import Card from "../components/Card";
+import { AccionesCombinada } from "../components/CombinadasList";
 import { AccionesOperacion } from "../components/OperationsTable";
 import PartidoCell from "../components/PartidoCell";
 import PnlLineChart from "../components/PnlLineChart";
 import StatusBadge from "../components/StatusBadge";
 import TeamCrest from "../components/TeamCrest";
-import { getBacktest, getHistorialPronosticos, getOperaciones, getPronosticos, getResumenOperaciones } from "../services/api";
+import { getBacktest, getCombinadas, getHistorialPronosticos, getOperaciones, getPronosticos, getResumenOperaciones } from "../services/api";
 import { etiquetaPronostico, formatCurrency, formatOdds, formatPercent, formatSeleccion } from "../utils/format";
 import "./Dashboard.css";
 
@@ -171,10 +172,55 @@ function ListaApuestas({ operaciones, onCambiar, mostrarPnl }) {
   );
 }
 
+const ICONO_PATA = { true: "✓", false: "✗" };
+
+function ListaCombinadas({ combinadas, onCambiar, mostrarPnl }) {
+  return (
+    <ul className="bet-list">
+      {combinadas.map((c) => (
+        <li key={`c${c.id}`} className="comb-item">
+          <div className="comb-item__cabecera">
+            <span className="comb-item__tag">Combinada · {c.patas.length} patas</span>
+            <span className="comb-item__cuota">@ {formatOdds(c.cuota_combinada)}</span>
+            {mostrarPnl ? (
+              <span className={`bet-list__pnl ${Number(c.pnl) >= 0 ? "is-positive" : "is-negative"}`}>
+                {c.pnl != null ? formatCurrency(c.pnl) : "-"}
+              </span>
+            ) : (
+              <span className="bet-list__stake">
+                {formatCurrency(c.stake)} → {formatCurrency(Number(c.stake) * Number(c.cuota_combinada))}
+              </span>
+            )}
+            <StatusBadge estado={c.estado} />
+            <AccionesCombinada combinada={c} onCambiar={onCambiar} />
+          </div>
+          <ul className="comb-item__patas">
+            {c.patas.map((p) => {
+              const estado = p.prediccion_acertada;
+              return (
+                <li key={p.id}>
+                  <span className={`comb-item__marca comb-item__marca--${estado === null ? "pend" : estado ? "ok" : "no"}`}>
+                    {estado === null ? "⏳" : ICONO_PATA[estado]}
+                  </span>
+                  <PartidoCell partido={p.partido} />
+                  <span className="comb-item__pick">{formatSeleccion(p.mercado, p.seleccion_evaluada)}</span>
+                  <span className="comb-item__cuota">@ {formatOdds(p.cuota_mercado)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function Dashboard() {
   const [resumen, setResumen] = useState(null);
   const [pendientes, setPendientes] = useState([]);
   const [resueltas, setResueltas] = useState([]);
+  const [combPendientes, setCombPendientes] = useState([]);
+  const [combResueltas, setCombResueltas] = useState([]);
   const [pronosticos, setPronosticos] = useState([]);
   const [backtest, setBacktest] = useState(null);
   const [temporada, setTemporada] = useState(null);
@@ -186,11 +232,15 @@ export default function Dashboard() {
       getResumenOperaciones(),
       getOperaciones({ estado__in: "RECOMMENDED,ACCEPTED" }),
       getOperaciones({ estado__in: "WON,LOST,VOID" }),
+      getCombinadas({ estado__in: "ACCEPTED" }),
+      getCombinadas({ estado__in: "WON,LOST,VOID" }),
     ])
-      .then(([r, p, s]) => {
+      .then(([r, p, s, cp, cr]) => {
         setResumen(r);
         setPendientes(p.results ?? p);
         setResueltas(s.results ?? s);
+        setCombPendientes(cp.results ?? cp);
+        setCombResueltas(cr.results ?? cr);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -206,12 +256,15 @@ export default function Dashboard() {
 
   const pnlPoints = useMemo(() => {
     let acumulado = 0;
-    const puntos = [...resueltas].reverse().map((op) => {
+    const eventos = [...resueltas, ...combResueltas].sort(
+      (a, b) => new Date(a.actualizado_en ?? a.creado_en) - new Date(b.actualizado_en ?? b.creado_en)
+    );
+    const puntos = eventos.map((op) => {
       acumulado += Number(op.pnl ?? 0);
-      return { label: op.creado_en, value: acumulado };
+      return { label: op.actualizado_en ?? op.creado_en, value: acumulado };
     });
     return puntos.length ? [{ label: puntos[0].label, value: 0 }, ...puntos] : puntos;
-  }, [resueltas]);
+  }, [resueltas, combResueltas]);
 
   if (loading) return <p className="page-status">Cargando...</p>;
   if (error) return <p className="page-status page-status--error">Error: {error}</p>;
@@ -223,7 +276,7 @@ export default function Dashboard() {
         <p className="page-header__subtitle">Cómo te va y qué viene.</p>
       </header>
 
-      <Resumen resumen={resumen} pendientes={pendientes.length} />
+      <Resumen resumen={resumen} pendientes={pendientes.length + combPendientes.length} />
 
       <div className="dash-grid">
         <Card title="Ganancia acumulada">
@@ -232,18 +285,24 @@ export default function Dashboard() {
         <MejoresDeLaFecha pronosticos={pronosticos} />
       </div>
 
-      {pendientes.length > 0 && (
+      {pendientes.length + combPendientes.length > 0 && (
         <Card title="Por resolver">
-          <ListaApuestas operaciones={pendientes} onCambiar={cargar} />
+          {combPendientes.length > 0 && <ListaCombinadas combinadas={combPendientes} onCambiar={cargar} />}
+          {pendientes.length > 0 && <ListaApuestas operaciones={pendientes} onCambiar={cargar} />}
         </Card>
       )}
 
       <div className="dash-grid">
         <Card title="Últimos resultados">
-          {resueltas.length === 0 ? (
+          {resueltas.length + combResueltas.length === 0 ? (
             <p className="page-status">Todavía no hay apuestas resueltas.</p>
           ) : (
-            <ListaApuestas operaciones={resueltas.slice(0, 8)} onCambiar={cargar} mostrarPnl />
+            <>
+              {combResueltas.length > 0 && (
+                <ListaCombinadas combinadas={combResueltas.slice(0, 4)} onCambiar={cargar} mostrarPnl />
+              )}
+              <ListaApuestas operaciones={resueltas.slice(0, 8)} onCambiar={cargar} mostrarPnl />
+            </>
           )}
         </Card>
         <Confiabilidad backtest={backtest} temporada={temporada} />

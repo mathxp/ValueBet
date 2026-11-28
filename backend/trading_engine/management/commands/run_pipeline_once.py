@@ -69,6 +69,10 @@ class Command(BaseCommand):
         resueltos = reconciliar_analisis()
         self.stdout.write(f"Análisis reconciliados con resultado real: {resueltos}")
 
+        from trading_engine.combinador import resolver_combinadas_aceptadas
+
+        self.stdout.write(f"Combinadas resueltas: {resolver_combinadas_aceptadas()}")
+
         from data_ingestion.tablas import actualizar_tablas
 
         tablas = actualizar_tablas()

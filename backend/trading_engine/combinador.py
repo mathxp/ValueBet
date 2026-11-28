@@ -146,3 +146,40 @@ def generar_combinada(horas_adelante: int = 72) -> Combinada | None:
     )
     combinada.patas.set(candidatas)
     return combinada
+
+
+def resolver_combinadas_aceptadas() -> int:
+    """
+    Marca GANADA/PERDIDA las combinadas aceptadas según los resultados reales:
+    perdida apenas falla una pata; ganada cuando todas terminaron y acertaron.
+    Avisa por notificación (centro de notificaciones + push).
+    """
+    from db_models.models import Combinada, Notificacion, Partido
+
+    resueltas = 0
+    for comb in Combinada.objects.filter(estado=Combinada.Estado.ACEPTADA).prefetch_related("patas__partido"):
+        patas = list(comb.patas.all())
+        for pata in patas:
+            if pata.partido.estado == Partido.Estado.FINALIZADO and pata.prediccion_acertada is None:
+                pata.reconciliar()
+        if any(p.prediccion_acertada is False for p in patas):
+            comb.marcar_perdida()
+        elif patas and all(p.prediccion_acertada is True for p in patas):
+            comb.marcar_ganada()
+        else:
+            continue
+        resueltas += 1
+        try:
+            from trading_engine.notificaciones import notificar
+
+            gano = comb.estado == Combinada.Estado.GANADA
+            notificar(
+                f"combinada:{comb.pk}:{comb.estado}",
+                Notificacion.Tipo.VALUE_BET,
+                f"{'🎉 ¡Combinada ganada!' if gano else '❌ Combinada perdida'} ({comb.patas.count()} patas @ {comb.cuota_combinada})",
+                f"{'Ganancia' if gano else 'Pérdida'}: ${abs(comb.pnl):,.0f}".replace(",", "."),
+                "/dashboard",
+            )
+        except Exception:  # noqa: BLE001 -- un aviso fallido no debe frenar la resolución
+            pass
+    return resueltas

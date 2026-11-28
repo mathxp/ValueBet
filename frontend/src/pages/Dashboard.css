@@ -435,3 +435,87 @@
 .dash-conf__temporada strong {
   color: var(--text-primary);
 }
+
+/* --- Combinadas en el dashboard ------------------------------------------- */
+.comb-item {
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--gridline);
+}
+
+.comb-item__cabecera {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.comb-item__tag {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--brand-gold);
+  background: color-mix(in srgb, var(--brand-gold) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-gold) 40%, transparent);
+  white-space: nowrap;
+}
+
+.comb-item__cuota {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.comb-item__patas {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 0 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comb-item__patas li {
+  display: grid;
+  grid-template-columns: 22px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.comb-item__marca {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--surface-2);
+}
+
+.comb-item__marca--ok {
+  background: color-mix(in srgb, var(--status-good) 25%, transparent);
+  color: var(--status-good);
+}
+
+.comb-item__marca--no {
+  background: color-mix(in srgb, var(--status-critical) 25%, transparent);
+  color: var(--status-critical);
+}
+
+.comb-item__pick {
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .comb-item__cabecera {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+}

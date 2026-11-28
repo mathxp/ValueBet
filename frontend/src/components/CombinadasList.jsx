@@ -13,7 +13,7 @@ import {
 import { formatCurrency, formatMercado, formatOdds, formatPercent, formatSeleccion } from "../utils/format";
 import "./CombinadasList.css";
 
-function AccionesCombinada({ combinada, onCambiar }) {
+export function AccionesCombinada({ combinada, onCambiar }) {
   const [enviando, setEnviando] = useState(false);
 
   const ejecutar = async (accion) => {
