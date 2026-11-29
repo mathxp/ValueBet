@@ -150,11 +150,56 @@ class OperacionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def aceptar(self, request, pk=None):
         operacion = self.get_object()
-        error = self._requiere_estado(operacion, Operacion.Estado.RECOMENDADA)
+        # También desde DESCARTADA: permite arrepentirse de un descarte (ej. desde
+        # la tarjeta "Apuestas con valor" del dashboard).
+        error = self._requiere_estado_en(operacion, [Operacion.Estado.RECOMENDADA, Operacion.Estado.DESCARTADA])
         if error:
             return error
         operacion.aceptar()
         return Response(self.get_serializer(operacion).data)
+
+    @action(detail=False, methods=["get"])
+    def valor(self, request):
+        """
+        Apuestas con valor vigentes de partidos que aún no empiezan: el análisis
+        VALUE_BET más reciente de cada partido/mercado, con su Operacion asociada
+        (para saber si está sugerida, aceptada o descartada).
+        """
+        from django.utils import timezone
+
+        vigentes: dict = {}
+        qs = (
+            AnalisisPartido.objects.filter(
+                recomendacion=AnalisisPartido.Recomendacion.VALUE_BET,
+                partido__fecha_hora__gte=timezone.now(),
+                partido__estado=Partido.Estado.PROGRAMADO,
+            )
+            .select_related("partido__equipo_local", "partido__equipo_visitante")
+            .order_by("fecha_analisis")
+        )
+        for a in qs:
+            vigentes[(a.partido_id, a.mercado)] = a
+        resultado = []
+        for a in sorted(vigentes.values(), key=lambda a: -a.probabilidad_seleccion):
+            op = (
+                Operacion.objects.filter(partido=a.partido, mercado=a.mercado, seleccion=a.seleccion_evaluada)
+                .order_by("-creado_en")
+                .first()
+            )
+            resultado.append(
+                {
+                    "id": a.id,
+                    "partido": PartidoSerializer(a.partido).data,
+                    "mercado": a.mercado,
+                    "seleccion": a.seleccion_evaluada,
+                    "probabilidad": a.probabilidad_seleccion,
+                    "cuota": a.cuota_mercado,
+                    "ev": a.ev,
+                    "stake_sugerido": a.stake_sugerido,
+                    "operacion": {"id": op.id, "estado": op.estado} if op else None,
+                }
+            )
+        return Response(resultado)
 
     @action(detail=True, methods=["post"])
     def descartar(self, request, pk=None):

@@ -122,3 +122,5 @@ export const enviarPushPrueba = () => api.post("push/prueba/").then((r) => r.dat
 export const getContenido = (refrescar = false) =>
   api.get("contenido/", { params: refrescar ? { refrescar: 1 } : {} }).then((r) => r.data);
 export const urlImagenContenido = (id) => `/api/contenido/imagen/?id=${encodeURIComponent(id)}`;
+
+export const getApuestasValor = () => api.get("operaciones/valor/").then((r) => r.data);

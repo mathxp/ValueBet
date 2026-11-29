@@ -519,3 +519,101 @@
     row-gap: 8px;
   }
 }
+
+/* --- Apuestas con valor ---------------------------------------------------- */
+.valor-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.valor-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.valor-item--descartada {
+  opacity: 0.7;
+}
+
+.valor-item__escudos {
+  display: flex;
+}
+
+.valor-item__escudos > :last-child {
+  margin-left: -6px;
+}
+
+.valor-item__texto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.valor-item__texto strong {
+  color: var(--text-primary);
+  font-size: 14.5px;
+}
+
+.valor-item__texto span {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.valor-item__numeros {
+  display: flex;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.valor-item__numeros b {
+  color: var(--text-primary);
+}
+
+.valor-item__accion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.valor-item__estado {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.valor-item__estado--ACCEPTED {
+  color: var(--status-good);
+}
+
+.valor-item__estado--DISCARDED {
+  color: var(--text-muted);
+}
+
+@media (max-width: 760px) {
+  .valor-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .valor-item__numeros,
+  .valor-item__accion {
+    grid-column: 1 / -1;
+  }
+}

@@ -8,7 +8,7 @@ import PartidoCell from "../components/PartidoCell";
 import PnlLineChart from "../components/PnlLineChart";
 import StatusBadge from "../components/StatusBadge";
 import TeamCrest from "../components/TeamCrest";
-import { getBacktest, getCombinadas, getHistorialPronosticos, getOperaciones, getPronosticos, getResumenOperaciones } from "../services/api";
+import { aceptarOperacion, getApuestasValor, getBacktest, getCombinadas, getHistorialPronosticos, getOperaciones, getPronosticos, getResumenOperaciones } from "../services/api";
 import { etiquetaPronostico, formatCurrency, formatOdds, formatPercent, formatSeleccion } from "../utils/format";
 import "./Dashboard.css";
 
@@ -215,12 +215,79 @@ function ListaCombinadas({ combinadas, onCambiar, mostrarPnl }) {
   );
 }
 
+const ESTADO_VALOR = {
+  RECOMMENDED: "Sugerida",
+  ACCEPTED: "Aceptada ✓",
+  DISCARDED: "Descartada",
+};
+
+function ApuestasConValor({ apuestas, onCambiar }) {
+  const [enviando, setEnviando] = useState(null);
+  if (!apuestas.length) return null;
+
+  const aceptar = async (opId) => {
+    setEnviando(opId);
+    try {
+      await aceptarOperacion(opId);
+      onCambiar();
+    } catch {
+      alert("No se pudo aceptar la apuesta.");
+    } finally {
+      setEnviando(null);
+    }
+  };
+
+  return (
+    <Card title="💰 Apuestas con valor (cuota mejor que la probabilidad real)">
+      <ul className="valor-lista">
+        {apuestas.map((a) => {
+          const p = a.partido;
+          const estado = a.operacion?.estado;
+          return (
+            <li key={a.id} className={`valor-item ${estado === "DISCARDED" ? "valor-item--descartada" : ""}`}>
+              <div className="valor-item__escudos">
+                <TeamCrest equipo={p.equipo_local} className="dash-top__escudo" />
+                <TeamCrest equipo={p.equipo_visitante} className="dash-top__escudo" />
+              </div>
+              <div className="valor-item__texto">
+                <strong>{formatSeleccion(a.mercado, a.seleccion)}</strong>
+                <span>
+                  {p.equipo_local.nombre} vs {p.equipo_visitante.nombre} ·{" "}
+                  {new Date(p.fecha_hora).toLocaleString("es-CL", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+              <div className="valor-item__numeros">
+                <span>
+                  <b>{formatPercent(a.probabilidad)}</b> prob.
+                </span>
+                <span>
+                  <b>@ {formatOdds(a.cuota)}</b>
+                </span>
+                <span className={a.ev >= 0 ? "is-positive" : "is-negative"}>EV {formatPercent(a.ev)}</span>
+              </div>
+              <div className="valor-item__accion">
+                {estado && <span className={`valor-item__estado valor-item__estado--${estado}`}>{ESTADO_VALOR[estado] ?? estado}</span>}
+                {a.operacion && ["RECOMMENDED", "DISCARDED"].includes(estado) && (
+                  <button type="button" className="cont-btn" disabled={enviando === a.operacion.id} onClick={() => aceptar(a.operacion.id)}>
+                    {estado === "DISCARDED" ? "Aceptar igual" : "Aceptar"}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export default function Dashboard() {
   const [resumen, setResumen] = useState(null);
   const [pendientes, setPendientes] = useState([]);
   const [resueltas, setResueltas] = useState([]);
   const [combPendientes, setCombPendientes] = useState([]);
   const [combResueltas, setCombResueltas] = useState([]);
+  const [valor, setValor] = useState([]);
   const [pronosticos, setPronosticos] = useState([]);
   const [backtest, setBacktest] = useState(null);
   const [temporada, setTemporada] = useState(null);
@@ -234,8 +301,10 @@ export default function Dashboard() {
       getOperaciones({ estado__in: "WON,LOST,VOID" }),
       getCombinadas({ estado__in: "ACCEPTED" }),
       getCombinadas({ estado__in: "WON,LOST,VOID" }),
+      getApuestasValor().catch(() => []),
     ])
-      .then(([r, p, s, cp, cr]) => {
+      .then(([r, p, s, cp, cr, v]) => {
+        setValor(v);
         setResumen(r);
         setPendientes(p.results ?? p);
         setResueltas(s.results ?? s);
@@ -284,6 +353,8 @@ export default function Dashboard() {
         </Card>
         <MejoresDeLaFecha pronosticos={pronosticos} />
       </div>
+
+      <ApuestasConValor apuestas={valor} onCambiar={cargar} />
 
       {pendientes.length + combPendientes.length > 0 && (
         <Card title="Por resolver">

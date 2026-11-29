@@ -233,7 +233,9 @@ export default function Predicciones() {
                   <span className="recom-simple-item__seleccion">
                     {formatSeleccion(a.mercado, a.seleccion_evaluada)}
                   </span>
-                  <span className="recom-simple-item__mercado">{formatMercado(a.mercado)}</span>
+                  <span className="recom-simple-item__mercado">
+                    {formatMercado(a.mercado)} · {a.partido.equipo_local.nombre} vs {a.partido.equipo_visitante.nombre}
+                  </span>
                 </div>
                 <div className="recom-simple-item__numeros">
                   <span>{formatPercent(a.probabilidad_seleccion)}</span>
