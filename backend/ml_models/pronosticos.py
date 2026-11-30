@@ -243,7 +243,9 @@ def historial_por_fecha(limite: int = 8) -> list[dict]:
         g["aciertos_1x2"] += int(bool(r.acierto_1x2))
         g["aciertos_seguro"] += int(bool(r.acierto_seguro))
         g["aciertos_goles"] += int(bool(r.acierto_goles))
-        g["reconstruido"] = g["reconstruido"] or r.reconstruido
+        # "Reconstruida" solo si TODOS sus pronósticos lo son (uno recuperado no tiñe la fecha).
+        g["_n_rec"] = g.get("_n_rec", 0) + int(r.reconstruido)
+        g["reconstruido"] = g["_n_rec"] == g["partidos"]
         g["detalle"].append(
             {
                 "local": r.partido.equipo_local.nombre,
@@ -258,6 +260,8 @@ def historial_por_fecha(limite: int = 8) -> list[dict]:
         if len(grupos) > limite:
             grupos.pop(clave)
             break
+    for g in grupos.values():
+        g.pop("_n_rec", None)
     return list(grupos.values())
 
 
