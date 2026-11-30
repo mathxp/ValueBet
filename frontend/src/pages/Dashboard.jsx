@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import Card from "../components/Card";
+import EnVivo from "../components/EnVivo";
 import { AccionesCombinada } from "../components/CombinadasList";
 import { AccionesOperacion } from "../components/OperationsTable";
 import PartidoCell from "../components/PartidoCell";
@@ -204,7 +205,7 @@ function ListaCombinadas({ combinadas, onCambiar, mostrarPnl }) {
                   </span>
                   <PartidoCell partido={p.partido} />
                   <span className="comb-item__pick">{formatSeleccion(p.mercado, p.seleccion_evaluada)}</span>
-                  <span className="comb-item__cuota">@ {formatOdds(p.cuota_mercado)}</span>
+                  <span className="comb-item__cuota">{p.cuota_mercado ? `@ ${formatOdds(p.cuota_mercado)}` : ""}</span>
                 </li>
               );
             })}
@@ -344,6 +345,8 @@ export default function Dashboard() {
         <h1>Dashboard</h1>
         <p className="page-header__subtitle">Cómo te va y qué viene.</p>
       </header>
+
+      <EnVivo />
 
       <Resumen resumen={resumen} pendientes={pendientes.length + combPendientes.length} />
 

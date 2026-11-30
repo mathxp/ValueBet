@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import Card from "../components/Card";
+import EnVivo from "../components/EnVivo";
 import ChipCompeticion from "../components/ChipCompeticion";
 import CombinadasList from "../components/CombinadasList";
 import HistorialAciertos from "../components/HistorialAciertos";
@@ -146,6 +147,8 @@ export default function Predicciones() {
           Lo más probable de cada partido de las próximas fechas: liga y copas.
         </p>
       </header>
+
+      <EnVivo />
 
       {competiciones.length > 2 && (
         <div className="filtro-comp" role="tablist">

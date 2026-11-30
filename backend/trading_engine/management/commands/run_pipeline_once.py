@@ -73,6 +73,10 @@ class Command(BaseCommand):
 
         self.stdout.write(f"Combinadas resueltas: {resolver_combinadas_aceptadas()}")
 
+        from trading_engine.apuestas_manuales import resolver_operaciones_aceptadas
+
+        self.stdout.write(f"Apuestas simples resueltas: {resolver_operaciones_aceptadas()}")
+
         from data_ingestion.tablas import actualizar_tablas
 
         tablas = actualizar_tablas()

@@ -9,6 +9,7 @@ import Configuracion from "./pages/Configuracion";
 import Contenido from "./pages/Contenido";
 import Dashboard from "./pages/Dashboard";
 import Equipos from "./pages/Equipos";
+import MisApuestas from "./pages/MisApuestas";
 import Predicciones from "./pages/Predicciones";
 import Tablas from "./pages/Tablas";
 
@@ -51,6 +52,15 @@ function IconoTablas() {
       <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" />
       <path d="M17 6h3v2a3 3 0 0 1-3 3" />
       <path d="M7 6H4v2a3 3 0 0 0 3 3" />
+    </svg>
+  );
+}
+
+function IconoApuestas() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 7h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V7z" />
+      <path d="M13 7v12" strokeDasharray="2 2" />
     </svg>
   );
 }
@@ -104,6 +114,10 @@ export default function App() {
             <IconoDashboard />
             <span>Dashboard</span>
           </NavLink>
+          <NavLink to="/apuestas">
+            <IconoApuestas />
+            <span>Mis apuestas</span>
+          </NavLink>
           <NavLink to="/tablas">
             <IconoTablas />
             <span>Tablas</span>
@@ -135,6 +149,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Predicciones />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/apuestas" element={<MisApuestas />} />
             <Route path="/tablas" element={<Tablas />} />
             <Route path="/contenido" element={<Contenido />} />
             <Route path="/equipos" element={<Equipos />} />

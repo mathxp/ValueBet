@@ -952,3 +952,85 @@ class ContenidoImagenView(APIView):
         nombre = pieza_id.replace("|", "-").replace(" ", "_").replace("·", "")
         resp["Content-Disposition"] = f'inline; filename="valuebet-{nombre}.png"'
         return resp
+
+
+# --- Registro de apuestas propias (página "Mis apuestas") ----------------------
+class ApuestasOpcionesView(APIView):
+    """GET: partidos registrables (próximos + recién jugados) con probabilidad del modelo por selección."""
+
+    def get(self, request):
+        from trading_engine.apuestas_manuales import opciones
+
+        return Response(opciones())
+
+
+class ApuestasRegistrarView(APIView):
+    """POST {patas: [{partido_id, mercado, seleccion, cuota?}], cuota_total?, stake}: registra una apuesta propia."""
+
+    def post(self, request):
+        from trading_engine.apuestas_manuales import ApuestaInvalida, registrar
+
+        try:
+            return Response(registrar(request.data), status=201)
+        except ApuestaInvalida as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+
+# --- Resultados en vivo (ESPN, caché 60 s) -------------------------------------
+_cache_vivo: dict = {"t": 0.0, "datos": None}
+
+
+class EnVivoView(APIView):
+    """GET: partidos de hoy (liga + Copa Chile) con marcador y minuto en vivo, desde ESPN."""
+
+    def get(self, request):
+        import time
+
+        import requests
+        from django.utils import timezone
+
+        from data_ingestion.espn import COMPETICIONES, HEADERS, SCOREBOARD
+
+        if _cache_vivo["datos"] is not None and time.time() - _cache_vivo["t"] < 60:
+            return Response(_cache_vivo["datos"])
+        hoy = timezone.localdate()
+        fechas = {hoy.strftime("%Y%m%d"), (hoy - timezone.timedelta(days=1)).strftime("%Y%m%d")}
+        partidos = []
+        for slug, competicion in COMPETICIONES.items():
+            for fecha in fechas:
+                try:
+                    r = requests.get(SCOREBOARD.format(slug=slug), params={"dates": fecha}, headers=HEADERS, timeout=10)
+                    eventos = r.json().get("events", [])
+                except Exception:  # noqa: BLE001
+                    continue
+                for e in eventos:
+                    comp = e["competitions"][0]
+                    lados = {c["homeAway"]: c for c in comp["competitors"]}
+                    estado = e["status"]["type"]
+                    inicio = timezone.datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+                    # Solo lo de hoy (hora Chile) o lo que sigue en juego desde ayer.
+                    if timezone.localtime(inicio).date() != hoy and estado.get("state") != "in":
+                        continue
+                    partidos.append(
+                        {
+                            "id": e["id"],
+                            "competicion": "Liga de Primera" if competicion == "Primera División" else competicion,
+                            "inicio": inicio,
+                            "estado": estado.get("state"),  # pre | in | post
+                            "detalle": estado.get("shortDetail") or estado.get("detail"),
+                            "local": {
+                                "nombre": lados["home"]["team"]["displayName"],
+                                "logo": lados["home"]["team"].get("logo", ""),
+                                "goles": lados["home"].get("score"),
+                            },
+                            "visita": {
+                                "nombre": lados["away"]["team"]["displayName"],
+                                "logo": lados["away"]["team"].get("logo", ""),
+                                "goles": lados["away"].get("score"),
+                            },
+                        }
+                    )
+        partidos.sort(key=lambda p: ({"in": 0, "pre": 1, "post": 2}.get(p["estado"], 3), p["inicio"]))
+        datos = {"partidos": partidos, "hay_en_vivo": any(p["estado"] == "in" for p in partidos)}
+        _cache_vivo.update(t=time.time(), datos=datos)
+        return Response(datos)

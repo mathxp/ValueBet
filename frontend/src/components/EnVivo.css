@@ -1,0 +1,114 @@
+.vivo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vivo__cabecera {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vivo__titulo {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.vivo__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f43f5e;
+}
+
+.vivo__live i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f43f5e;
+  animation: aviso-pulso 1.1s ease-in-out infinite;
+}
+
+.vivo__nota {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.vivo__lista {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+}
+
+.vivo-partido {
+  flex: 0 0 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  scroll-snap-align: start;
+}
+
+.vivo-partido--in {
+  border-color: color-mix(in srgb, #f43f5e 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #f43f5e 25%, transparent);
+}
+
+.vivo-partido__estado {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vivo-partido--in .vivo-partido__estado b {
+  color: #f43f5e;
+}
+
+.vivo-equipo {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.vivo-equipo img,
+.vivo-equipo__sin {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.vivo-equipo__nombre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vivo-equipo__goles {
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.vivo-equipo--gana {
+  color: var(--text-primary);
+  font-weight: 700;
+}

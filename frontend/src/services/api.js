@@ -124,3 +124,9 @@ export const getContenido = (refrescar = false) =>
 export const urlImagenContenido = (id) => `/api/contenido/imagen/?id=${encodeURIComponent(id)}`;
 
 export const getApuestasValor = () => api.get("operaciones/valor/").then((r) => r.data);
+
+// --- Mis apuestas -----------------------------------------------------------
+export const getOpcionesApuesta = () => api.get("apuestas/opciones/").then((r) => r.data);
+export const registrarApuesta = (datos) => api.post("apuestas/registrar/", datos).then((r) => r.data);
+
+export const getEnVivo = () => api.get("en-vivo/").then((r) => r.data);
