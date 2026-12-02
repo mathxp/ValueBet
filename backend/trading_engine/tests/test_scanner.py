@@ -286,13 +286,11 @@ class OddsScannerTests(TestCase):
         operacion.refresh_from_db()
         self.assertEqual(operacion.estado, Operacion.Estado.DESCARTADA)
 
-    def test_1x2_sin_calibracion_no_genera_value_bet(self):
+    def test_1x2_validado_sin_curva_si_puede_recomendar(self):
         """
-        1X2 tiene el mismo gate que Over/Under: sin curva de calibración
-        medida contra resultados reales (ver manage.py backtest_modelo
-        --guardar-calibracion), un edge aparente positivo no alcanza para
-        recomendar -- antes de esto, 1X2 quedaba afuera de este chequeo (ver
-        predictor.py:predecir_probabilidad_1x2).
+        1X2 está en MERCADOS_VALIDADOS_SIN_CURVA: el backtest walk-forward
+        mostró que la curva lo empeoraba, así que no exige CalibracionMercado
+        para recomendar (Over/Under sí la sigue exigiendo, ver test siguiente).
         """
         precios = [
             MarketPrice(
@@ -307,10 +305,9 @@ class OddsScannerTests(TestCase):
         scanner = OddsScanner(exchange_client=FakeExchangeClient(precios))
         operaciones = scanner.escanear_partido(self.partido)
 
-        self.assertEqual(operaciones, [])
+        self.assertEqual(len(operaciones), 1)
         analisis = AnalisisPartido.objects.get(partido=self.partido, mercado="1X2")
-        self.assertEqual(analisis.recomendacion, AnalisisPartido.Recomendacion.ANOMALIA)
-        self.assertIn("calibración", analisis.motivo_no_bet)
+        self.assertEqual(analisis.recomendacion, AnalisisPartido.Recomendacion.VALUE_BET)
 
     def test_over_under_sin_calibracion_no_genera_value_bet(self):
         """

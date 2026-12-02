@@ -790,7 +790,11 @@ class CronPipelineView(APIView):
     (core/middleware.py). Si ya hay una corrida en curso, no lanza otra.
     """
 
+    # Respuestas mínimas a propósito: cron-job.org marca la ejecución como
+    # fallida ("Response data too big") si el cuerpo es grande.
     def get(self, request):
+        if request.query_params.get("estado"):
+            return Response(_pipeline_estado)
         return self._disparar()
 
     def post(self, request):
@@ -804,7 +808,7 @@ class CronPipelineView(APIView):
         from django.utils import timezone
 
         if not _pipeline_lock.acquire(blocking=False):
-            return Response({"estado": "ya_corriendo", **_pipeline_estado}, status=409)
+            return Response({"estado": "ya_corriendo"}, status=409)
 
         def correr():
             _pipeline_estado.update(corriendo=True, ultimo_inicio=timezone.now(), ultimo_error="")

@@ -25,6 +25,7 @@ ALIAS = {
     "antofagasta": "deportes antofagasta",
     "puerto montt": "deportes puerto montt",
     "santa cruz": "deportes santa cruz",
+    "copiapo": "deportes copiapo",
 }
 
 

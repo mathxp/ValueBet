@@ -160,21 +160,17 @@ class MatchPredictor:
 
     def predecir_probabilidad_1x2(self, partido: Partido, seleccion: str) -> float | None:
         """
-        P(seleccion) para el mercado 1X2 (LOCAL/EMPATE/VISITANTE), corregida con
-        la curva de calibración medida contra resultados reales (mismo mecanismo
-        que `predecir_probabilidad_over` -- ver `_calibrar`). `predecir()` sigue
-        devolviendo las 3 probabilidades crudas (sin calibrar) para el panel
-        informativo de goles proyectados; esta función es la que debe usarse para
-        Edge/EV/Kelly de una selección puntual, que es donde importa que la
-        probabilidad esté corregida.
+        P(seleccion) para el mercado 1X2 (LOCAL/EMPATE/VISITANTE) del modelo,
+        SIN curva de calibración: medido walk-forward (dic-2026, liga 2025-26,
+        n=464) la curva 1X2 empeoraba el log loss (1.0154 -> 1.0306) y el
+        Dixon-Coles crudo ya sale calibrado. Over/Under sí se sigue calibrando
+        (ahí la curva mejora: 0.6912 -> 0.6878).
         """
         probabilidades = self.predecir(partido)
         if probabilidades is None:
             return None
         probabilidad_cruda = probabilidades.get(seleccion)
-        if probabilidad_cruda is None:
-            return None
-        return self._calibrar("1X2", probabilidad_cruda)
+        return probabilidad_cruda
 
     # Peso del modelo al mezclarlo con la probabilidad implícita del mercado.
     # Con las cuotas guardadas (17 partidos resueltos) modelo y mercado rindieron

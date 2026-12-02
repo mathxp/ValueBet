@@ -47,11 +47,13 @@ def etiqueta_fecha(partido: Partido) -> str:
 
 
 def _probabilidades(predictor: MatchPredictor, partido: Partido, xg: tuple[float, float], rho: float):
-    """1X2 calibrado (renormalizado) y mezclado 50/50 con el mercado si hay cuotas."""
-    crudas = probabilidades_1x2_por_poisson(xg[0], xg[1], rho)
-    modelo = {s: predictor._calibrar("1X2", crudas[s]) for s in SELECCIONES}
-    total = sum(modelo.values()) or 1.0
-    modelo = {s: p / total for s, p in modelo.items()}
+    """
+    1X2 del modelo SIN curva de calibración, mezclado 50/50 con el mercado si
+    hay cuotas. Medido walk-forward (dic-2026, liga 2025-26, n=464): la curva
+    1X2 empeoraba el log loss (1.0154 -> 1.0306); el Dixon-Coles crudo ya está
+    calibrado (favorito 60-80%: predice 64%, ocurre 68%).
+    """
+    modelo = probabilidades_1x2_por_poisson(xg[0], xg[1], rho)
     mercado = predictor.probabilidades_1x2_mercado(partido)
     if mercado is None:
         return modelo, False
@@ -59,17 +61,27 @@ def _probabilidades(predictor: MatchPredictor, partido: Partido, xg: tuple[float
     return {s: w * modelo[s] + (1 - w) * mercado[s] for s in SELECCIONES}, True
 
 
-def _prob_over(predictor: MatchPredictor, xg, rho) -> float:
+def _prob_over(predictor: MatchPredictor, xg, rho, calibrar: bool = True) -> float:
+    """La curva de goles sí mejora walk-forward (log loss 0.6912 -> 0.6878), por eso se mantiene."""
     from ml_models.predictor import distribucion_goles_totales, probabilidad_over
 
     cruda = probabilidad_over(distribucion_goles_totales(xg[0], xg[1], rho), 2.5)
-    return predictor._calibrar("OVER_UNDER_2.5", cruda)
+    return predictor._calibrar("OVER_UNDER_2.5", cruda) if calibrar else cruda
 
 
 def calcular_pronostico(
-    partido: Partido, predictor: MatchPredictor, xg=None, rho=None, con_simulacion: bool = True
+    partido: Partido,
+    predictor: MatchPredictor,
+    xg=None,
+    rho=None,
+    con_simulacion: bool = True,
+    calibrar: bool = True,
 ) -> dict | None:
-    """None si no hay goles esperados (equipo sin historial suficiente)."""
+    """
+    None si no hay goles esperados (equipo sin historial suficiente).
+    `calibrar=False` para pronósticos reconstruidos: la curva se armó con
+    partidos que incluyen a los que se están reconstruyendo (leakage).
+    """
     if xg is None:
         xg = predictor.predecir_goles(partido)
     if xg is None:
@@ -86,7 +98,7 @@ def calcular_pronostico(
     ganador = max(p1x2, key=p1x2.get)
     # Doble oportunidad que cubre al favorito ("gana o empata"), no "12".
     doble = {"LOCAL": "1X", "VISITANTE": "X2"}.get(ganador) or max(("1X", "X2"), key=dobles.get)
-    p_over = _prob_over(predictor, xg, rho)
+    p_over = _prob_over(predictor, xg, rho, calibrar)
 
     resultado = {
         "competicion": nombre_competicion(partido),
@@ -203,7 +215,7 @@ def reconstruir_temporada(temporada: str) -> int:
             if xg is None:
                 continue
             rho = rho_dixon_coles(LIGA_MODELO, hasta_fecha=partido.fecha_hora)
-            pron = calcular_pronostico(partido, predictor, xg=xg, rho=rho, con_simulacion=False)
+            pron = calcular_pronostico(partido, predictor, xg=xg, rho=rho, con_simulacion=False, calibrar=False)
             if pron:
                 _guardar(partido, pron, reconstruido=True)
                 PronosticoRegistrado.objects.filter(partido=partido).update(
@@ -265,14 +277,47 @@ def historial_por_fecha(limite: int = 8) -> list[dict]:
     return list(grupos.values())
 
 
-def resumen_temporada(temporada: str) -> dict:
-    regs = PronosticoRegistrado.objects.filter(acierto_1x2__isnull=False, partido__temporada=temporada)
-    n = regs.count()
+COMPETICION_PRINCIPAL = "Liga de Primera"
+
+
+def _metricas(regs: list[PronosticoRegistrado]) -> dict:
+    """
+    Acierto del modelo y, al lado, el de la regla trivial equivalente: sin el
+    baseline el número no significa nada (en esta liga "siempre local o
+    empate" ya acierta ~68%, ver GUIA_ARREGLOS_VALUEBET.md arreglo 3).
+    """
+    n = len(regs)
     if not n:
         return {"partidos": 0}
+    goles = [(r.partido.resultado["local"], r.partido.resultado["visitante"]) for r in regs]
     return {
         "partidos": n,
-        "acierto_1x2": regs.filter(acierto_1x2=True).count() / n,
-        "acierto_seguro": regs.filter(acierto_seguro=True).count() / n,
-        "acierto_goles": regs.filter(acierto_goles=True).count() / n,
+        "en_vivo": sum(not r.reconstruido for r in regs),
+        "acierto_1x2": sum(bool(r.acierto_1x2) for r in regs) / n,
+        "acierto_seguro": sum(bool(r.acierto_seguro) for r in regs) / n,
+        "acierto_goles": sum(bool(r.acierto_goles) for r in regs) / n,
+        "baseline": {
+            "acierto_1x2": sum(gl > gv for gl, gv in goles) / n,  # siempre local
+            "acierto_seguro": sum(gl >= gv for gl, gv in goles) / n,  # siempre local o empate
+            "acierto_goles": sum(gl + gv > 2.5 for gl, gv in goles) / n,  # siempre más de 2.5
+        },
     }
+
+
+def resumen_temporada(temporada: str) -> dict:
+    """
+    Métricas de la LIGA (los ratings se ajustan con partidos de liga y los
+    baselines son de liga; mezclar copas no es comparable) en el nivel
+    superior, y el desglose por competición en `competiciones`.
+    """
+    regs = list(
+        PronosticoRegistrado.objects.filter(acierto_1x2__isnull=False, partido__temporada=temporada).select_related("partido")
+    )
+    por_comp: dict[str, list] = {}
+    for r in regs:
+        if r.partido.resultado.get("local") is None:
+            continue
+        por_comp.setdefault(r.competicion, []).append(r)
+    resumen = {"competicion": COMPETICION_PRINCIPAL, **_metricas(por_comp.get(COMPETICION_PRINCIPAL, []))}
+    resumen["competiciones"] = [{"competicion": c, **_metricas(lst)} for c, lst in sorted(por_comp.items())]
+    return resumen

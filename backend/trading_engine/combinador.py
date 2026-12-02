@@ -33,6 +33,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from db_models.models import AnalisisPartido, CalibracionMercado, Combinada, ConfiguracionRiesgo, Partido
+from ml_models.pipelines.calibracion import MERCADOS_VALIDADOS_SIN_CURVA
 from trading_engine.exchange_client import get_exchange_client
 from trading_engine.risk_manager import evaluar_apuesta
 
@@ -57,7 +58,7 @@ def _candidatas_por_partido(horas_adelante: int = 72) -> dict[int, AnalisisParti
     """La mejor pata (mayor probabilidad) por partido, entre los análisis más
     recientes de partidos programados dentro de la ventana."""
     horizonte = timezone.now() + timedelta(hours=horas_adelante)
-    mercados_calibrados = set(CalibracionMercado.objects.values_list("mercado", flat=True))
+    mercados_calibrados = set(CalibracionMercado.objects.values_list("mercado", flat=True)) | MERCADOS_VALIDADOS_SIN_CURVA
 
     analisis = (
         AnalisisPartido.objects.filter(

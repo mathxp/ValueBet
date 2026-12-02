@@ -66,6 +66,30 @@ está diseñado explícitamente para **solo generar una recomendación**, nunca 
 
 Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/predictor.py`.
 
+> **Estado vigente (dic-2026) — leer antes que 3.1-3.5, que describen el modelo anterior.**
+>
+> - **Modelo**: Dixon-Coles (`ajustar_modelo` en `team_ratings.py`): ataque/defensa por máxima
+>   verosimilitud Poisson ajustados por la calidad del rival, pesos por recencia (vida media 180
+>   días), shrinkage con 12 pseudo-partidos, localía global ajustada por MLE (no un número fijo) y
+>   rho de marcadores bajos ajustado con los datos de esta liga (no el de la literatura; sale
+>   positivo, ~+0.12, o sea corrige el 0-0 sobre-predicho). Ratings indexados por pk de `Equipo`.
+>   Se mezcla 50/50 con la probabilidad implícita del mercado cuando hay cuotas.
+> - **Fechas reales**: 2022, 2023 y 2025 venían de Excel sin fecha (un día sintético por jornada).
+>   `manage.py corregir_fechas_espn` les puso la fecha real de ESPN (720 partidos, todos con
+>   marcador coincidente; la fecha vieja queda en `metricas_avanzadas["fecha_sintetica"]`). Solo
+>   eso bajó el log loss walk-forward de 1.0154 a 1.0075.
+> - **Calibración**: 1X2 ya NO usa curva (`MERCADOS_VALIDADOS_SIN_CURVA`): medida walk-forward la
+>   curva empeoraba el log loss (1.0075 -> 1.0153) y el Dixon-Coles crudo sale calibrado (favorito
+>   60-80%: predice 64%, ocurre 68%). La sobreconfianza de la sección 10 era del modelo viejo.
+>   Over/Under sigue con curva.
+> - **Probado y descartado por backtest walk-forward** (liga 2025-26, n=464, base log loss 1.0075):
+>   localía por equipo con shrinkage (k=5..80: 1.0078-1.0130), regresión logística encima del
+>   Poisson (1.0124-1.0191, y colapsa a predecir "local" en ~90% de los partidos), curva 1X2,
+>   viaje, altura, ensamble con Elo, binomial negativa, prior de ascendidos.
+> - **Métricas del panel**: "¿Cómo nos fue?" muestra solo liga, cada acierto con su regla trivial
+>   al lado (siempre local / siempre local o empate / siempre más de 2.5); Copa Chile aparte. Los
+>   pronósticos reconstruidos se calculan sin curva de calibración (la curva incluía esos partidos).
+
 ### 3.1 Rating de ataque/defensa por equipo
 
 Para cada equipo, se calcula el promedio de goles a favor ("ataque") y en contra ("defensa") en
@@ -441,6 +465,9 @@ historial suficiente):
   probabilidad predicha (n=126), la frecuencia real de "más de 3.5" fue 31.7%, casi el doble de lo
   predicho (16.3%) -- el modelo subestima este mercado específicamente cuando dice que es poco
   probable.
+
+> **Superado (dic-2026)**: lo de abajo describe el modelo de promedios anterior. Con Dixon-Coles el
+> favorito 60-80% está calibrado y 1X2 ya no usa curva; ver el bloque "Estado vigente" de la sección 3.
 
 Conclusión práctica: el modelo de Poisson le gana al azar, pero por un margen chico, y tiene una
 zona de sobreconfianza real y medible (60-80% de probabilidad predicha en 1X2). Esto es evidencia

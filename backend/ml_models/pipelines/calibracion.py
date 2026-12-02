@@ -16,6 +16,12 @@ import math
 from dataclasses import dataclass, field
 
 MIN_MUESTRA_CALIBRACION = 20
+
+# Mercados validados contra resultados reales (backtest walk-forward) que se
+# usan SIN curva: para 1X2 la curva empeoraba el log loss medido sin leakage
+# (1.0154 -> 1.0306, liga 2025-26, dic-2026) porque el Dixon-Coles crudo ya
+# está calibrado. El scanner/combinador los tratan como "calibrados".
+MERCADOS_VALIDADOS_SIN_CURVA = frozenset({"1X2"})
 N_BUCKETS_CALIBRACION = 5  # buckets de 20 puntos porcentuales -- deciles serían ideales pero exigen mucha más muestra
 
 # Un bucket con pocos casos no es evidencia confiable de nada -- se excluye

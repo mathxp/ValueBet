@@ -116,9 +116,10 @@ function Confiabilidad({ backtest, temporada }) {
       </div>
       {temporada?.partidos > 0 && (
         <div className="dash-conf__temporada">
-          <span>Esta temporada ({temporada.anio})</span>
-          <strong>{formatPercent(temporada.acierto_seguro)}</strong> en el pronóstico más seguro ·{" "}
-          <strong>{formatPercent(temporada.acierto_1x2)}</strong> en el resultado · {temporada.partidos} partidos
+          <span>Liga {temporada.anio} · {temporada.partidos} partidos</span>
+          <strong>{formatPercent(temporada.acierto_seguro)}</strong> en el más seguro (siempre local o empate:{" "}
+          {formatPercent(temporada.baseline?.acierto_seguro)}) · <strong>{formatPercent(temporada.acierto_1x2)}</strong>{" "}
+          en el resultado (siempre local: {formatPercent(temporada.baseline?.acierto_1x2)})
         </div>
       )}
       <p className="dash-conf__sub">Cuando el modelo dice…</p>

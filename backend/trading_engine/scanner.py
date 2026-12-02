@@ -21,6 +21,7 @@ from decimal import Decimal
 
 from data_ingestion.tasks import LINEAS_OVER_UNDER_VALIDAS
 from db_models.models import AnalisisPartido, CalibracionMercado, ConfiguracionRiesgo, Operacion, Partido
+from ml_models.pipelines.calibracion import MERCADOS_VALIDADOS_SIN_CURVA
 from ml_models.pipelines.quality import (
     MIN_CONFIDENCE_SCORE,
     MIN_DATA_QUALITY_SCORE,
@@ -32,6 +33,7 @@ from ml_models.pipelines.team_ratings import LIGA_MODELO, calcular_ratings
 from ml_models.predictor import MatchPredictor
 from trading_engine.exchange_client import ExchangeClient, get_exchange_client
 from trading_engine.risk_manager import evaluar_apuesta
+
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +53,7 @@ class OddsScanner:
         # impide repetir el caso Limache vs Cobresal (edge +33% con la
         # probabilidad cruda, -18% ya calibrada) para cualquier mercado, no
         # sólo Over/Under.
-        self.mercados_calibrados = set(CalibracionMercado.objects.values_list("mercado", flat=True))
+        self.mercados_calibrados = set(CalibracionMercado.objects.values_list("mercado", flat=True)) | MERCADOS_VALIDADOS_SIN_CURVA
         # Doble Oportunidad no tiene (ni necesita) su propia curva de
         # calibración: cada selección es la suma exacta de dos probabilidades
         # de 1X2 ya calibradas (ver MatchPredictor.predecir_probabilidad_doble_oportunidad),

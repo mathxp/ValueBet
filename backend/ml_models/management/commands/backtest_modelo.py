@@ -197,7 +197,9 @@ class Command(BaseCommand):
                 )
 
         if options["guardar_calibracion"]:
-            self._guardar_calibracion_1x2(pares_modelo)
+            # 1X2 ya no se calibra: la curva empeoraba el modelo medida walk-forward
+            # (ver ml_models/predictor.py:predecir_probabilidad_1x2). Se borra la vieja.
+            CalibracionMercado.objects.filter(mercado="1X2").delete()
             self._guardar_calibracion(pares_over_under)
             self._guardar_resultado_backtest(
                 evaluados, aciertos_modelo, aciertos_baseline,
