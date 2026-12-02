@@ -104,6 +104,14 @@ Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/
 >   tardíos se rompen MÁS de lo previsto (no hay sub-predicción de empates que corregir).
 > - **"Más seguro"** (doble oportunidad) salió de las métricas del panel: su acierto es propiedad
 >   del mercado (siempre 1X ~69%), no del modelo. El pick se sigue mostrando como pronóstico.
+> - **Contra el mercado** (cuotas de cierre de ESPN, mediana entre casas, `cuotas_cierre`; 845
+>   partidos 2023-26 walk-forward): en 1X2 el mercado de cierre sabe más que el modelo (log loss
+>   1.0186 vs 1.0328); peso del modelo en los pronósticos 0.5 -> 0.15. En goles +-2.5 la mezcla
+>   50/50 es la mejor (0.6868). ROI de las value bets contra la cuota de cierre (backtest completo,
+>   stake fijo, reglas del scanner): 1X2 -4.5%, goles +1.4%, total -1.4% (+-5%) -> sin ventaja
+>   comprobada (apostar al azar pierde ~8%). Subir el EV mínimo empeora (EV>=10%: -4.4%; los
+>   "edges" grandes son errores del modelo). Se muestra en el Dashboard. Pendiente: probar contra
+>   la cuota de APERTURA (menos eficiente).
 > - **Calibración**: 1X2 ya NO usa curva (`MERCADOS_VALIDADOS_SIN_CURVA`): medida walk-forward la
 >   curva empeoraba el log loss (1.0075 -> 1.0153) y el Dixon-Coles crudo sale calibrado (favorito
 >   60-80%: predice 64%, ocurre 68%). La sobreconfianza de la sección 10 era del modelo viejo.

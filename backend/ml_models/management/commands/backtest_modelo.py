@@ -12,19 +12,19 @@ real y decidió dejar de usar. No se inventa un baseline más sofisticado
 porque no hace falta: si el modelo de Poisson no le gana ni a esto, no
 vale la pena seguir.
 
-El ROI simulado solo se calcula sobre partidos que además tienen una cuota
-de mercado real capturada en HistorialCuotas de antes del partido -- la
-inmensa mayoría del historial (datasets importados de Excel) no tiene
-cuotas guardadas, así que ese número queda "datos insuficientes" la
-mayor parte del tiempo. Eso es preferible a inventar una cuota.
+El ROI de las value bets se simula con la cuota de CIERRE real de cada
+partido (ESPN, mediana entre casas: metricas_avanzadas["cuotas_cierre"],
+ver manage.py backfill_estadisticas_espn --cuotas), con las mismas reglas
+que el scanner y stake fijo. Se guarda en ResultadoBacktest("1X2").detalle.
 """
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from data_ingestion.tasks import LINEAS_OVER_UNDER_VALIDAS
-from db_models.models import CalibracionMercado, HistorialCuotas, Partido, ResultadoBacktest
+from db_models.models import CalibracionMercado, Partido, ResultadoBacktest
 from ml_models.pipelines.calibracion import calcular_reporte, construir_curva_calibracion
 from ml_models.predictor import distribucion_goles_totales, probabilidad_over, probabilidades_1x2_por_poisson
 from ml_models.pipelines.team_ratings import COPAS, LIGA_MODELO, historial_precargado, proyectar_xg, rho_dixon_coles
@@ -115,9 +115,10 @@ class Command(BaseCommand):
 
         evaluados = 0
         sin_historial_suficiente = 0
-        pnl_total = Decimal("0")
-        stake_total = Decimal("0")
-        apuestas_simuladas = 0
+        roi = {
+            m: {"total": {"n": 0, "pnl": 0.0, "aciertos": 0}, "temporadas": {}}
+            for m in ("1X2", "OVER_UNDER_2.5", "TOTAL")
+        }
 
         for partido in partidos:
             goles_local = partido.resultado.get("local")
@@ -161,28 +162,30 @@ class Command(BaseCommand):
                 ocurrio_over = int(total_real > float(linea))
                 pares_over_under[linea].append((prob_over_linea, ocurrio_over))
 
-            # ROI simulado: solo si hay una cuota real de mercado capturada
-            # antes de este partido para el favorito del modelo en 1X2.
-            cuota_previa = (
-                HistorialCuotas.objects.filter(
-                    partido=partido, mercado="1X2", seleccion=favorito_modelo, capturado_en__lt=partido.fecha_hora
-                )
-                .order_by("-capturado_en")
-                .first()
-            )
-            if cuota_previa:
-                evaluacion = evaluar_apuesta(
-                    probabilidad_modelo=probs_modelo[favorito_modelo],
-                    cuota_decimal=float(cuota_previa.cuota_back),
-                    bankroll=BANKROLL_SIMULADO,
-                )
-                if evaluacion.es_apuesta_de_valor and evaluacion.stake_sugerido > 0:
-                    apuestas_simuladas += 1
-                    stake_total += evaluacion.stake_sugerido
-                    if favorito_modelo == resultado_real:
-                        pnl_total += evaluacion.stake_sugerido * (Decimal(str(cuota_previa.cuota_back)) - 1)
-                    else:
-                        pnl_total -= evaluacion.stake_sugerido
+            # ROI de las value bets con la cuota de CIERRE de ESPN (mediana entre
+            # casas, metricas_avanzadas["cuotas_cierre"]): mismas reglas que el
+            # scanner (EV 5-35%, Kelly > 0, probabilidad >= PROBABILIDAD_MINIMA_SELECCION),
+            # stake fijo de 1 unidad para que el ROI no dependa del tamaño de cada apuesta.
+            cierre = partido.metricas_avanzadas.get("cuotas_cierre") or {}
+            p_over = probabilidad_over(distribucion, 2.5)
+            candidatas = [("1X2", s, probs_modelo[s], (cierre.get("1X2") or {}).get(s), s == resultado_real) for s in CLASES]
+            ou = cierre.get("OU25") or {}
+            candidatas += [
+                ("OVER_UNDER_2.5", "OVER", p_over, ou.get("OVER"), total_real > 2.5),
+                ("OVER_UNDER_2.5", "UNDER", 1 - p_over, ou.get("UNDER"), total_real < 2.5),
+            ]
+            for mercado, _sel, prob, cuota, gano in candidatas:
+                if not cuota or prob < settings.PROBABILIDAD_MINIMA_SELECCION:
+                    continue
+                evaluacion = evaluar_apuesta(probabilidad_modelo=prob, cuota_decimal=float(cuota), bankroll=BANKROLL_SIMULADO)
+                if not (evaluacion.es_apuesta_de_valor and evaluacion.stake_sugerido > 0):
+                    continue
+                resultado = float(cuota) - 1 if gano else -1.0
+                for clave in (mercado, "TOTAL"):
+                    for grupo in (roi[clave]["total"], roi[clave]["temporadas"].setdefault(partido.temporada, {"n": 0, "pnl": 0.0, "aciertos": 0})):
+                        grupo["n"] += 1
+                        grupo["pnl"] += resultado
+                        grupo["aciertos"] += int(gano)
 
         self.stdout.write(f"Partidos evaluados: {evaluados} (sin historial suficiente todavía: {sin_historial_suficiente})")
 
@@ -250,6 +253,27 @@ class Command(BaseCommand):
                     f"      {bucket.rango:>8}: n={bucket.n:<5} predicho={bucket.prob_promedio:.1%}  real={bucket.frecuencia_real:.1%}{alerta}"
                 )
 
+        self.stdout.write("\n=== ROI de las value bets con cuota de cierre (stake fijo 1, reglas del scanner) ===")
+        for mercado, datos in roi.items():
+            t = datos["total"]
+            if not t["n"]:
+                self.stdout.write(f"  {mercado}: sin apuestas (¿faltan cuotas de cierre? manage.py backfill_estadisticas_espn --cuotas)")
+                continue
+            por_temporada = "  ".join(
+                f"{s}: {v['pnl'] / v['n']:+.1%} (n={v['n']})" for s, v in sorted(datos["temporadas"].items())
+            )
+            self.stdout.write(
+                f"  {mercado:15s} apuestas={t['n']:<4} acierto={t['aciertos'] / t['n']:.1%}  "
+                f"ROI={t['pnl'] / t['n']:+.1%} (±{1 / t['n'] ** 0.5:.0%})  |  {por_temporada}"
+            )
+        detalle_1x2["roi_value_bets"] = {
+            m: {
+                "total": {**d["total"], "roi": d["total"]["pnl"] / d["total"]["n"] if d["total"]["n"] else None},
+                "temporadas": {s: {**v, "roi": v["pnl"] / v["n"]} for s, v in sorted(d["temporadas"].items())},
+            }
+            for m, d in roi.items()
+        }
+
         if options["guardar_calibracion"]:
             # 1X2 ya no se calibra: la curva empeoraba el modelo medida walk-forward
             # (ver ml_models/predictor.py:predecir_probabilidad_1x2). Se borra la vieja.
@@ -259,19 +283,6 @@ class Command(BaseCommand):
                 evaluados, aciertos_modelo, aciertos_baseline,
                 reporte_modelo, reporte_baseline, reporte_favorito, reportes_over_under, detalle_1x2,
             )
-
-        self.stdout.write("\n=== ROI simulado (solo partidos con cuota real capturada antes del partido) ===")
-        MIN_APUESTAS_ROI = 20
-        if apuestas_simuladas == 0:
-            self.stdout.write("  Datos insuficientes: no hay cuotas históricas capturadas antes de los partidos evaluados.")
-        elif apuestas_simuladas < MIN_APUESTAS_ROI:
-            self.stdout.write(
-                f"  Solo {apuestas_simuladas} apuesta(s) simulada(s) (mínimo {MIN_APUESTAS_ROI} para que el ROI signifique algo) "
-                f"-- PNL={pnl_total}, stake={stake_total}, pero NO es una muestra representativa, no sacar conclusiones todavía."
-            )
-        else:
-            roi = float(pnl_total / stake_total) if stake_total else None
-            self.stdout.write(f"  Apuestas simuladas: {apuestas_simuladas}  stake total: {stake_total}  PNL: {pnl_total}  ROI: {roi:.1%}")
 
     def _guardar_calibracion_1x2(self, pares_modelo: list[tuple[float, int]]):
         """

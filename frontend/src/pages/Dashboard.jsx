@@ -163,6 +163,61 @@ function Confiabilidad({ backtest, temporada }) {
   );
 }
 
+const NOMBRE_MERCADO_ROI = { "1X2": "Resultado (1X2)", "OVER_UNDER_2.5": "Goles ±2.5", TOTAL: "Todas" };
+
+function signo(x) {
+  return `${x > 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+}
+
+/** ¿Las value bets habrían ganado plata? Simuladas contra la cuota de cierre real de cada partido. */
+function RoiHistorico({ backtest }) {
+  const roi = backtest?.mercados?.find((x) => x.mercado === "1X2")?.detalle?.roi_value_bets;
+  if (!roi?.TOTAL?.total?.n) return null;
+  const temporadas = Object.keys(roi.TOTAL.temporadas);
+  return (
+    <Card title="¿Las value bets ganan plata?">
+      <p className="dash-conf__intro">
+        Cada value bet que el sistema habría recomendado en temporadas pasadas, apostando lo mismo en cada una contra
+        la <strong>cuota de cierre real</strong> (mediana de las casas). Apostar al azar pierde ~8%, el margen de la casa.
+      </p>
+      <div className="dash-roi">
+        <div className="dash-roi__fila dash-roi__fila--cab">
+          <span>Mercado</span>
+          <span>Apuestas</span>
+          <span>ROI</span>
+          {temporadas.map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
+        {Object.entries(roi).map(([m, d]) =>
+          d.total.n ? (
+            <div key={m} className={`dash-roi__fila ${m === "TOTAL" ? "dash-roi__fila--total" : ""}`}>
+              <span>{NOMBRE_MERCADO_ROI[m] ?? m}</span>
+              <span>{d.total.n}</span>
+              <strong className={d.total.roi >= 0 ? "is-positive" : "is-negative"}>
+                {signo(d.total.roi)}
+                <small> ±{Math.round(100 / Math.sqrt(d.total.n))}%</small>
+              </strong>
+              {temporadas.map((t) => {
+                const v = d.temporadas[t];
+                return (
+                  <span key={t} className={v ? (v.roi >= 0 ? "is-positive" : "is-negative") : ""}>
+                    {v ? signo(v.roi) : "–"}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null
+        )}
+      </div>
+      <p className="dash-conf__sub">
+        El ± es el margen de error: si el ROI cae dentro, no se puede distinguir de la suerte. Hoy no hay una ventaja
+        comprobada sobre la cuota de cierre; el modelo evita la pérdida del margen, pero no le gana al mercado.
+      </p>
+    </Card>
+  );
+}
+
 function ListaApuestas({ operaciones, onCambiar, mostrarPnl }) {
   return (
     <ul className="bet-list">
@@ -395,6 +450,7 @@ export default function Dashboard() {
           )}
         </Card>
         <Confiabilidad backtest={backtest} temporada={temporada} />
+        <RoiHistorico backtest={backtest} />
       </div>
     </div>
   );
