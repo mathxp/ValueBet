@@ -88,6 +88,21 @@ Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/
 > - **Después del 1-0** (minutos de gol, 1105 partidos): quien anota primero gana 69%, empata 19%,
 >   pierde 12%; el que va perdiendo anota más (local 1.60 goles/90' vs 1.36 empatando). Las
 >   diferencias por equipo existen pero reflejan sobre todo la fuerza del equipo; no se modela aún.
+> - **Techo del 1X2 y el empate** (walk-forward 2023-26, n=932, modelo con remates): el favorito
+>   del modelo nunca es el empate (predice L/E/V 84/0/16% vs real 46/22/32%); acierta 90% de las
+>   victorias locales, 24% de las visitas y 0% de los empates. La probabilidad de empate SÍ está
+>   calibrada (media 22.5% vs 22.1% real; buckets 18.7->20.0, 22.0->21.7, 25.3->23.4) pero casi
+>   nunca pasa de 27% (14 de 932), así que no sirve ni para elegir empate (umbral 26/28/30%: 48.4/
+>   48.9/48.9% vs argmax 48.9%) ni para marcar "partido parejo". `backtest_modelo` imprime y guarda
+>   la matriz de confusión (`ResultadoBacktest.detalle`); el panel muestra el acierto por resultado.
+> - **Segmentos**: en el cuartil más parejo el acierto es 38.6% (muy claro: 63.1%); los remates
+>   mejoran justo más ese cuartil (log loss 1.0915 -> 1.0805) que el resto.
+> - **Cambio táctico** (minutos de gol, 849 partidos): con el marcador igual se anota ~4% menos de lo
+>   esperado y yendo abajo ~7% más; el "repliegue" del que va 1-0 NO depende del equipo (chi2=15.2,
+>   gl=17, p=0.58). Empatados al 70' terminan empatados 45.7% vs 53.4% que da Poisson: los empates
+>   tardíos se rompen MÁS de lo previsto (no hay sub-predicción de empates que corregir).
+> - **"Más seguro"** (doble oportunidad) salió de las métricas del panel: su acierto es propiedad
+>   del mercado (siempre 1X ~69%), no del modelo. El pick se sigue mostrando como pronóstico.
 > - **Calibración**: 1X2 ya NO usa curva (`MERCADOS_VALIDADOS_SIN_CURVA`): medida walk-forward la
 >   curva empeoraba el log loss (1.0075 -> 1.0153) y el Dixon-Coles crudo sale calibrado (favorito
 >   60-80%: predice 64%, ocurre 68%). La sobreconfianza de la sección 10 era del modelo viejo.

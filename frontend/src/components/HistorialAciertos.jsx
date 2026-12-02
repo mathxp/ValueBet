@@ -9,14 +9,11 @@ const PICK_TEXTO = {
   LOCAL: "Local",
   EMPATE: "Empate",
   VISITANTE: "Visita",
-  "1X": "Local o empate",
-  X2: "Visita o empate",
-  12: "Sin empate",
 };
 
 function Fecha({ g }) {
   const [abierta, setAbierta] = useState(false);
-  const pct = g.aciertos_seguro / g.partidos;
+  const pct = g.aciertos_1x2 / g.partidos;
   return (
     <li className="hist-fecha">
       <button type="button" className="hist-fecha__fila" onClick={() => setAbierta((v) => !v)} aria-expanded={abierta}>
@@ -34,12 +31,12 @@ function Fecha({ g }) {
         </span>
         <span className="hist-fecha__dato">
           <strong>
-            {g.aciertos_seguro}/{g.partidos}
+            {g.aciertos_1x2}/{g.partidos}
           </strong>{" "}
-          más seguro
+          resultado
         </span>
         <span className="hist-fecha__dato hist-fecha__dato--sec">
-          {g.aciertos_1x2}/{g.partidos} resultado
+          {g.aciertos_goles}/{g.partidos} goles
         </span>
         <span className="hist-fecha__barra" aria-hidden="true">
           <span style={{ width: `${pct * 100}%` }} />
@@ -51,9 +48,6 @@ function Fecha({ g }) {
             <li key={i}>
               <span className="hist-detalle__partido">
                 {d.local} <strong>{d.marcador}</strong> {d.visitante}
-              </span>
-              <span className={`hist-detalle__pick ${d.acierto_seguro ? "ok" : "no"}`}>
-                {d.acierto_seguro ? "✓" : "✗"} {PICK_TEXTO[d.pick_seguro] ?? d.pick_seguro}
               </span>
               <span className={`hist-detalle__pick ${d.acierto_1x2 ? "ok" : "no"}`}>
                 {d.acierto_1x2 ? "✓" : "✗"} {PICK_TEXTO[d.pick_1x2] ?? d.pick_1x2}
@@ -86,6 +80,42 @@ function Kpi({ valor, base, label, regla }) {
   );
 }
 
+const RESULTADOS = [
+  ["LOCAL", "Ganó el local"],
+  ["EMPATE", "Empate"],
+  ["VISITANTE", "Ganó la visita"],
+];
+
+/** El 1X2 global esconde que el modelo casi nunca elige "empate" (rara vez es el más probable de los tres). */
+function PorResultado({ datos }) {
+  return (
+    <div className="hist-resultado">
+      <span className="hist-resultado__titulo">Acierto del resultado según cómo terminó el partido</span>
+      {RESULTADOS.map(([k, label]) => {
+        const d = datos[k];
+        if (!d?.n) return null;
+        const pct = d.aciertos / d.n;
+        return (
+          <div key={k} className="hist-resultado__fila">
+            <span>{label}</span>
+            <span className="hist-resultado__barra" aria-hidden="true">
+              <span style={{ width: `${pct * 100}%` }} />
+            </span>
+            <strong>{formatPercent(pct)}</strong>
+            <small>
+              {d.aciertos}/{d.n} · lo eligió {d.elegido} veces
+            </small>
+          </div>
+        );
+      })}
+      <p className="hist-resultado__nota">
+        El empate casi nunca es el resultado más probable de los tres, aunque su probabilidad (~1 de cada 4) esté
+        bien estimada. Por eso el modelo casi no lo elige y ese acierto queda cerca de cero.
+      </p>
+    </div>
+  );
+}
+
 export default function HistorialAciertos() {
   const [datos, setDatos] = useState(null);
 
@@ -108,16 +138,15 @@ export default function HistorialAciertos() {
             el modelo no le gana, ese número no dice mucho.
           </p>
           <div className="hist-kpis">
-            <Kpi valor={t.acierto_seguro} base={t.baseline?.acierto_seguro} label="más seguro" regla="siempre local o empate" />
             <Kpi valor={t.acierto_1x2} base={t.baseline?.acierto_1x2} label="resultado (1X2)" regla="siempre local" />
             <Kpi valor={t.acierto_goles} base={t.baseline?.acierto_goles} label="goles (±2.5)" regla="siempre más de 2.5" />
           </div>
+          {t.por_resultado && <PorResultado datos={t.por_resultado} />}
           {t.competiciones
             ?.filter((c) => c.competicion !== t.competicion && c.partidos > 0)
             .map((c) => (
               <p key={c.competicion} className="hist-copa">
-                <ChipCompeticion nombre={c.competicion} /> {c.partidos} partidos: más seguro{" "}
-                {formatPercent(c.acierto_seguro)} (regla {formatPercent(c.baseline.acierto_seguro)}) · resultado{" "}
+                <ChipCompeticion nombre={c.competicion} /> {c.partidos} partidos: resultado{" "}
                 {formatPercent(c.acierto_1x2)} (regla {formatPercent(c.baseline.acierto_1x2)}). Aparte porque las copas
                 mezclan divisiones y llaves de ida y vuelta.
               </p>

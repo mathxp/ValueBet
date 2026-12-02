@@ -40,9 +40,50 @@
   color: var(--negative);
 }
 
+.hist-resultado {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+
+.hist-resultado__titulo {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.hist-resultado__fila {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 52px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.hist-resultado__fila strong {
+  color: var(--text-primary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-resultado__fila small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hist-resultado__nota {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
 .hist-kpis {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -136,14 +177,16 @@
   color: var(--text-muted);
 }
 
-.hist-fecha__barra {
+.hist-fecha__barra,
+.hist-resultado__barra {
   height: 8px;
   border-radius: 999px;
   background: var(--surface-2);
   overflow: hidden;
 }
 
-.hist-fecha__barra span {
+.hist-fecha__barra span,
+.hist-resultado__barra span {
   display: block;
   height: 100%;
   background: var(--brand-gradient);
@@ -266,6 +309,14 @@
 @media (max-width: 680px) {
   .hist-kpis {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hist-resultado__fila {
+    grid-template-columns: 96px minmax(0, 1fr) 46px;
+  }
+
+  .hist-resultado__fila small {
+    display: none;
   }
 
   .hist-fecha__fila {

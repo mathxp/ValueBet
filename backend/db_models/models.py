@@ -478,6 +478,11 @@ class ResultadoBacktest(models.Model):
         default=list,
         help_text="Reliability diagram: lista de {rango, n, predicho, real} por bucket con muestra suficiente.",
     )
+    detalle = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="1X2: matriz de confusión, acierto por resultado real y calibración de la probabilidad de empate.",
+    )
     actualizado_en = models.DateTimeField(auto_now=True)
 
     class Meta:

@@ -114,12 +114,26 @@ function Confiabilidad({ backtest, temporada }) {
           <span className="dash-conf__kpi-label">si apostaras siempre al local</span>
         </div>
       </div>
+      {m.detalle?.acierto_por_resultado && (
+        <div className="dash-conf__temporada">
+          <span>Ese acierto, según cómo terminó el partido</span>
+          ganó el local <strong>{formatPercent(m.detalle.acierto_por_resultado.LOCAL)}</strong> · ganó la visita{" "}
+          <strong>{formatPercent(m.detalle.acierto_por_resultado.VISITANTE)}</strong> · empate{" "}
+          <strong>{formatPercent(m.detalle.acierto_por_resultado.EMPATE)}</strong>
+          {m.detalle.empate_buckets?.length > 0 && (
+            <>
+              . El empate casi nunca es el más probable de los tres, pero su probabilidad está bien estimada: dice{" "}
+              {m.detalle.empate_buckets.map((b) => `${formatPercent(b.predicho)} → pasa ${formatPercent(b.real)}`).join(" · ")}
+            </>
+          )}
+        </div>
+      )}
       {temporada?.partidos > 0 && (
         <div className="dash-conf__temporada">
           <span>Liga {temporada.anio} · {temporada.partidos} partidos</span>
-          <strong>{formatPercent(temporada.acierto_seguro)}</strong> en el más seguro (siempre local o empate:{" "}
-          {formatPercent(temporada.baseline?.acierto_seguro)}) · <strong>{formatPercent(temporada.acierto_1x2)}</strong>{" "}
-          en el resultado (siempre local: {formatPercent(temporada.baseline?.acierto_1x2)})
+          <strong>{formatPercent(temporada.acierto_1x2)}</strong> en el resultado (siempre local:{" "}
+          {formatPercent(temporada.baseline?.acierto_1x2)}) · <strong>{formatPercent(temporada.acierto_goles)}</strong>{" "}
+          en goles (siempre más de 2.5: {formatPercent(temporada.baseline?.acierto_goles)})
         </div>
       )}
       <p className="dash-conf__sub">Cuando el modelo dice…</p>

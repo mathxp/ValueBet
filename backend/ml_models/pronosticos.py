@@ -290,7 +290,17 @@ def _metricas(regs: list[PronosticoRegistrado]) -> dict:
     if not n:
         return {"partidos": 0}
     goles = [(r.partido.resultado["local"], r.partido.resultado["visitante"]) for r in regs]
+    # El accuracy 1X2 global esconde que el modelo casi nunca elige "empate":
+    # se desglosa por resultado real (aciertos / partidos que terminaron así).
+    por_resultado = {s: {"n": 0, "aciertos": 0, "elegido": 0} for s in SELECCIONES}
+    for r, (gl, gv) in zip(regs, goles):
+        real = "LOCAL" if gl > gv else "VISITANTE" if gv > gl else "EMPATE"
+        por_resultado[real]["n"] += 1
+        por_resultado[real]["aciertos"] += int(r.pick_1x2 == real)
+        if r.pick_1x2 in por_resultado:
+            por_resultado[r.pick_1x2]["elegido"] += 1
     return {
+        "por_resultado": por_resultado,
         "partidos": n,
         "en_vivo": sum(not r.reconstruido for r in regs),
         "acierto_1x2": sum(bool(r.acierto_1x2) for r in regs) / n,

@@ -658,6 +658,7 @@ class AnalisisPartidoViewSet(viewsets.ReadOnlyModelViewSet):
                         "log_loss_baseline": r.log_loss_baseline,
                         "accuracy_baseline": r.accuracy_baseline,
                         "buckets": r.buckets,
+                        "detalle": r.detalle,
                     }
                     for r in resultados
                 ],

@@ -35,6 +35,40 @@ LINEAS_OVER_UNDER_AUDITADAS = ["0.5", "1.5", "2.5", "3.5", "4.5"]
 BANKROLL_SIMULADO = Decimal("1000")
 
 
+CLASES = ("LOCAL", "EMPATE", "VISITANTE")
+CORTES_EMPATE = (0.0, 0.20, 0.24, 0.27, 1.01)
+
+
+def _detalle_1x2(confusion: dict, pares_empate: list[tuple[float, int]]) -> dict:
+    """
+    Desglose del accuracy 1X2. El favorito del modelo casi nunca es el empate
+    (rara vez es el máximo de los tres) aunque su probabilidad esté bien
+    calibrada: el número global esconde eso.
+    """
+    total = sum(sum(f.values()) for f in confusion.values()) or 1
+    buckets = []
+    for lo, hi in zip(CORTES_EMPATE, CORTES_EMPATE[1:]):
+        en = [(p, y) for p, y in pares_empate if lo <= p < hi]
+        if len(en) >= 10:
+            buckets.append(
+                {
+                    "rango": f"{lo * 100:.0f}-{min(hi, 1) * 100:.0f}%",
+                    "n": len(en),
+                    "predicho": round(sum(p for p, _ in en) / len(en), 4),
+                    "real": round(sum(y for _, y in en) / len(en), 4),
+                }
+            )
+    return {
+        "confusion": confusion,
+        "acierto_por_resultado": {
+            r: (confusion[r][r] / sum(confusion[r].values())) if sum(confusion[r].values()) else 0.0 for r in CLASES
+        },
+        "predicho": {p: sum(confusion[r][p] for r in CLASES) / total for p in CLASES},
+        "real": {r: sum(confusion[r].values()) / total for r in CLASES},
+        "empate_buckets": buckets,
+    }
+
+
 def _resultado_1x2(goles_local: int, goles_visita: int) -> str:
     if goles_local > goles_visita:
         return "LOCAL"
@@ -75,6 +109,8 @@ class Command(BaseCommand):
         pares_baseline: list[tuple[float, int]] = []
         pares_favorito_modelo: list[tuple[float, int]] = []
         aciertos_modelo = aciertos_baseline = 0
+        confusion = {r: {p: 0 for p in CLASES} for r in CLASES}  # real -> predicho -> n
+        pares_empate: list[tuple[float, int]] = []
         pares_over_under: dict[str, list[tuple[float, int]]] = {linea: [] for linea in LINEAS_OVER_UNDER_AUDITADAS}
 
         evaluados = 0
@@ -115,6 +151,8 @@ class Command(BaseCommand):
             aciertos_modelo += int(favorito_modelo == resultado_real)
             aciertos_baseline += int(favorito_baseline == resultado_real)
             pares_favorito_modelo.append((probs_modelo[favorito_modelo], int(favorito_modelo == resultado_real)))
+            confusion[resultado_real][favorito_modelo] += 1
+            pares_empate.append((probs_modelo["EMPATE"], int(resultado_real == "EMPATE")))
 
             distribucion = distribucion_goles_totales(xg_local, xg_visitante, rho)
             total_real = goles_local + goles_visita
@@ -155,6 +193,22 @@ class Command(BaseCommand):
         self.stdout.write("\n=== Accuracy (favorito del modelo, 1X2) ===")
         self.stdout.write(f"  Modelo:   {aciertos_modelo}/{evaluados}  ({aciertos_modelo / evaluados:.1%})")
         self.stdout.write(f"  Baseline: {aciertos_baseline}/{evaluados}  ({aciertos_baseline / evaluados:.1%})  (siempre predice LOCAL, prior 45/27/28)")
+
+        detalle_1x2 = _detalle_1x2(confusion, pares_empate)
+        self.stdout.write("\n=== Matriz de confusión 1X2 (real -> predicho) ===")
+        for real in CLASES:
+            fila = confusion[real]
+            self.stdout.write(
+                f"  {real:9s} n={sum(fila.values()):<5} predicho L/E/V={fila['LOCAL']}/{fila['EMPATE']}/{fila['VISITANTE']}  "
+                f"acierto {detalle_1x2['acierto_por_resultado'][real]:.1%}"
+            )
+        self.stdout.write(
+            "  Predice: " + "  ".join(f"{c} {detalle_1x2['predicho'][c]:.1%}" for c in CLASES)
+            + "  |  Ocurre: " + "  ".join(f"{c} {detalle_1x2['real'][c]:.1%}" for c in CLASES)
+        )
+        self.stdout.write("  Calibración de la probabilidad de EMPATE:")
+        for b in detalle_1x2["empate_buckets"]:
+            self.stdout.write(f"    {b['rango']:>7}: n={b['n']:<5} predicho={b['predicho']:.1%}  real={b['real']:.1%}")
 
         self.stdout.write("\n=== Brier score / Log loss (3-way, 1X2) ===")
         reporte_modelo = calcular_reporte("modelo", pares_modelo)
@@ -203,7 +257,7 @@ class Command(BaseCommand):
             self._guardar_calibracion(pares_over_under)
             self._guardar_resultado_backtest(
                 evaluados, aciertos_modelo, aciertos_baseline,
-                reporte_modelo, reporte_baseline, reporte_favorito, reportes_over_under,
+                reporte_modelo, reporte_baseline, reporte_favorito, reportes_over_under, detalle_1x2,
             )
 
         self.stdout.write("\n=== ROI simulado (solo partidos con cuota real capturada antes del partido) ===")
@@ -264,7 +318,7 @@ class Command(BaseCommand):
 
     def _guardar_resultado_backtest(
         self, evaluados, aciertos_modelo, aciertos_baseline,
-        reporte_modelo, reporte_baseline, reporte_favorito, reportes_over_under,
+        reporte_modelo, reporte_baseline, reporte_favorito, reportes_over_under, detalle_1x2=None,
     ):
         """
         Guarda una foto de este backtest en ResultadoBacktest -- lo que hoy
@@ -298,6 +352,7 @@ class Command(BaseCommand):
                 "log_loss_baseline": reporte_baseline.log_loss,
                 "accuracy_baseline": aciertos_baseline / evaluados,
                 "buckets": buckets_favorito,
+                "detalle": detalle_1x2 or {},
             },
         )
         self.stdout.write(f"  1X2: guardado (n={evaluados}).")
