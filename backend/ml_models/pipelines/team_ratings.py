@@ -45,6 +45,13 @@ MAX_PARTIDOS_POR_EQUIPO = 15
 # eso no es más alto). Ver el docstring del módulo.
 PESO_XG_PROXY = 0.5
 
+# Remates al arco (ESPN): medido por mínimos cuadrados sobre 1111 partidos de
+# liga 2022-2026, cada remate al arco vale 0.321 goles y los remates fuera /
+# bloqueados ~0 (-0.014), así que solo cuentan los al arco. Backtest
+# walk-forward (liga 2025-26, n=464), entrenando con 50% goles + 50% este proxy:
+#   log loss 1X2 1.0084 -> 1.0048, Brier 0.6033 -> 0.6005, O/U 0.6901 -> 0.6892.
+GOLES_POR_REMATE_AL_ARCO = 0.321
+
 # Shrinkage (regularización estadística, tipo James-Stein/Bayes empírico):
 # sin esto, un equipo con pocos partidos y forma marcada en ambos extremos
 # (ataque muy alto + rival con defensa muy mala) puede disparar la
@@ -120,6 +127,21 @@ def _valor_ataque_defensa(partido: Partido, es_local: bool) -> tuple[float, floa
     goles_favor = goles_local if es_local else goles_visitante
     goles_contra = goles_visitante if es_local else goles_local
 
+    # Remates al arco de ESPN (2022-2026): xG proxy = GOLES_POR_REMATE_AL_ARCO * remates al arco.
+    if hasattr(partido, "arco_local_anot"):
+        arco_l, arco_v = partido.arco_local_anot, partido.arco_visita_anot
+    else:
+        stats = partido.metricas_avanzadas.get("espn_stats") or {}
+        arco_l = (stats.get("local") or {}).get("remates_arco")
+        arco_v = (stats.get("visitante") or {}).get("remates_arco")
+    if arco_l is not None and arco_v is not None:
+        xg_favor = GOLES_POR_REMATE_AL_ARCO * float(arco_l if es_local else arco_v)
+        xg_contra = GOLES_POR_REMATE_AL_ARCO * float(arco_v if es_local else arco_l)
+        return (
+            PESO_XG_PROXY * xg_favor + (1 - PESO_XG_PROXY) * goles_favor,
+            PESO_XG_PROXY * xg_contra + (1 - PESO_XG_PROXY) * goles_contra,
+        )
+
     if hasattr(partido, "proxy_xg_anot"):
         proxy_xg = partido.proxy_xg_anot  # cargado liviano (ver _cargar_finalizados)
     else:
@@ -180,7 +202,15 @@ def _cargar_finalizados() -> list[Partido]:
             "equipo_visitante__id",
             "equipo_visitante__api_football_id",
         )
-        .annotate(proxy_xg_anot=KeyTransform("proxy_xg", "metricas_avanzadas"))
+        .annotate(
+            proxy_xg_anot=KeyTransform("proxy_xg", "metricas_avanzadas"),
+            arco_local_anot=KeyTransform(
+                "remates_arco", KeyTransform("local", KeyTransform("espn_stats", "metricas_avanzadas"))
+            ),
+            arco_visita_anot=KeyTransform(
+                "remates_arco", KeyTransform("visitante", KeyTransform("espn_stats", "metricas_avanzadas"))
+            ),
+        )
         .order_by("-fecha_hora")
     )
     _cache_historial.update(huella=huella, partidos=partidos)
@@ -415,7 +445,10 @@ def ajustar_modelo(liga: str = "", hasta_fecha: datetime | None = None) -> Model
 
     lam_h = mu * localia * ataque[H] * defensa[A]
     lam_a = mu * ataque[A] * defensa[H]
-    rho = _ajustar_rho(lam_h, lam_a, np.round(GH), np.round(GA), W)
+    # rho con los goles REALES (GH/GA pueden venir mezclados con remates).
+    GHr = np.array([float(p.resultado["local"]) for p in partidos])
+    GAr = np.array([float(p.resultado["visitante"]) for p in partidos])
+    rho = _ajustar_rho(lam_h, lam_a, GHr, GAr, W)
     partidos_por_equipo = np.bincount(H, minlength=n) + np.bincount(A, minlength=n)
 
     modelo = ModeloDixonColes(indice, ataque, defensa, partidos_por_equipo, localia, mu, rho)

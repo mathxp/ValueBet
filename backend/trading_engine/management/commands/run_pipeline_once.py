@@ -49,6 +49,13 @@ class Command(BaseCommand):
         except Exception as exc:  # noqa: BLE001 -- ESPN caído no debe frenar el resto
             self.stderr.write(f"ESPN no disponible: {exc}")
 
+        from data_ingestion.espn import completar_estadisticas
+
+        try:
+            self.stdout.write(f"Estadísticas ESPN (remates, minutos de gol): {completar_estadisticas()}")
+        except Exception as exc:  # noqa: BLE001
+            self.stderr.write(f"Estadísticas ESPN no disponibles: {exc}")
+
         try:
             refresh_odds_for_live_window(minutes_ahead=horas * 60)
             self.stdout.write("Cuotas api-football actualizadas")

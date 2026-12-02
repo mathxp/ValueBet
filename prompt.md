@@ -78,6 +78,16 @@ Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/
 >   `manage.py corregir_fechas_espn` les puso la fecha real de ESPN (720 partidos, todos con
 >   marcador coincidente; la fecha vieja queda en `metricas_avanzadas["fecha_sintetica"]`). Solo
 >   eso bajó el log loss walk-forward de 1.0154 a 1.0075.
+> - **Remates al arco (ESPN)**: `manage.py backfill_estadisticas_espn` guardó remates, posesión,
+>   córners y minutos de gol (`metricas_avanzadas["espn_stats"]`, `["goles_min"]`) de 1129
+>   partidos; el pipeline completa los nuevos cada hora. El modelo entrena con 50% goles + 50%
+>   (0.321 x remates al arco): backtest completo log loss 0.6031 -> 0.6004, Brier 0.2073 -> 0.2060,
+>   acierto 47.9% -> 48.6%, O/U 2.5 0.6966 -> 0.6905. Los remates fuera del arco no aportan (~0).
+> - **2024 alineado con ESPN**: 5 partidos tenían local/visita invertidos y 3 marcadores distintos
+>   (el valor anterior queda en `metricas_avanzadas["correccion_2024"]`).
+> - **Después del 1-0** (minutos de gol, 1105 partidos): quien anota primero gana 69%, empata 19%,
+>   pierde 12%; el que va perdiendo anota más (local 1.60 goles/90' vs 1.36 empatando). Las
+>   diferencias por equipo existen pero reflejan sobre todo la fuerza del equipo; no se modela aún.
 > - **Calibración**: 1X2 ya NO usa curva (`MERCADOS_VALIDADOS_SIN_CURVA`): medida walk-forward la
 >   curva empeoraba el log loss (1.0075 -> 1.0153) y el Dixon-Coles crudo sale calibrado (favorito
 >   60-80%: predice 64%, ocurre 68%). La sobreconfianza de la sección 10 era del modelo viejo.

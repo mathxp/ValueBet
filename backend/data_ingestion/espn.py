@@ -257,3 +257,113 @@ def _guardar_cuotas(partido: Partido, comp: dict) -> int:
             HistorialCuotas.objects.filter(pk=h.pk).update(capturado_en=partido.fecha_hora - timedelta(hours=1))
         nuevas += 1
     return nuevas
+
+
+# --------------------------------------------------------------------------
+# Estadísticas por partido (remates, posesión, córners...) y minutos de gol.
+# Endpoint "summary" de ESPN: disponible también para temporadas pasadas
+# (verificado 2022-2026), reemplaza a fetch_match_statistics de api-football
+# (cuenta suspendida). Se guardan en Partido.metricas_avanzadas:
+#   espn_stats = {"local": {...}, "visitante": {...}}
+#   goles_min  = [[minuto, "L"|"V"], ...]  (solo si cuadra con el marcador)
+# --------------------------------------------------------------------------
+SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/summary"
+SLUG_POR_LIGA = {v: k for k, v in COMPETICIONES.items()}
+STATS_ESPN = {
+    "totalShots": "remates",
+    "shotsOnTarget": "remates_arco",
+    "blockedShots": "remates_bloqueados",
+    "possessionPct": "posesion",
+    "wonCorners": "corners",
+    "saves": "atajadas",
+    "foulsCommitted": "faltas",
+    "yellowCards": "amarillas",
+    "redCards": "rojas",
+    "offsides": "offsides",
+    "penaltyKickGoals": "goles_penal",
+}
+
+
+def _minuto(clock: dict) -> int | None:
+    """"45'+2'" -> 47 ; "84'" -> 84."""
+    texto = (clock or {}).get("displayValue") or ""
+    numeros = [int(x) for x in texto.replace("'", " ").replace("+", " ").split() if x.isdigit()]
+    return sum(numeros) if numeros else None
+
+
+def estadisticas_partido(espn_id: str, liga: str) -> dict | None:
+    """{'espn_stats': ..., 'goles_min': ...} o None si ESPN no tiene estadísticas del partido."""
+    resp = requests.get(
+        SUMMARY.format(slug=SLUG_POR_LIGA.get(liga, "chi.1")), params={"event": espn_id}, headers=HEADERS, timeout=20
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    lados = {}
+    for comp in (data.get("header", {}).get("competitions") or [{}])[0].get("competitors", []):
+        lados[str(comp["team"]["id"])] = "local" if comp.get("homeAway") == "home" else "visitante"
+    stats = {}
+    for t in data.get("boxscore", {}).get("teams", []):
+        lado = lados.get(str(t.get("team", {}).get("id")))
+        valores = {}
+        for s in t.get("statistics", []):
+            if s.get("name") in STATS_ESPN:
+                try:
+                    valores[STATS_ESPN[s["name"]]] = float(s.get("displayValue"))
+                except (TypeError, ValueError):
+                    pass
+        if lado and valores:
+            stats[lado] = valores
+    if len(stats) != 2:
+        return None
+    goles = []
+    for k in data.get("keyEvents", []):
+        if not k.get("scoringPlay"):
+            continue
+        lado = lados.get(str((k.get("team") or {}).get("id")))
+        minuto = _minuto(k.get("clock"))
+        if lado and minuto is not None:
+            goles.append([minuto, "L" if lado == "local" else "V"])
+    return {"espn_stats": stats, "goles_min": sorted(goles)}
+
+
+def guardar_estadisticas(partido: Partido) -> bool:
+    espn_id = partido.metricas_avanzadas.get("espn_id")
+    if not espn_id:
+        return False
+    datos = estadisticas_partido(espn_id, partido.liga)
+    if datos is None:
+        return False
+    metricas = dict(partido.metricas_avanzadas)
+    metricas["espn_stats"] = datos["espn_stats"]
+    # Los minutos solo se guardan si cuadran con el marcador (autogoles mal atribuidos, etc.).
+    marcador = (partido.resultado.get("local"), partido.resultado.get("visitante"))
+    conteo = (sum(g[1] == "L" for g in datos["goles_min"]), sum(g[1] == "V" for g in datos["goles_min"]))
+    if conteo == marcador:
+        metricas["goles_min"] = datos["goles_min"]
+    else:
+        metricas.pop("goles_min", None)
+    # actualizado_en cambia la huella del historial -> el modelo se reajusta con los remates.
+    Partido.objects.filter(pk=partido.pk).update(metricas_avanzadas=metricas, actualizado_en=timezone.now())
+    return True
+
+
+def partidos_sin_estadisticas():
+    return (
+        Partido.objects.filter(estado=Partido.Estado.FINALIZADO, metricas_avanzadas__has_key="espn_id")
+        .exclude(metricas_avanzadas__has_key="espn_stats")
+        .only("id", "liga", "resultado", "metricas_avanzadas")
+        .order_by("-fecha_hora")
+    )
+
+
+def completar_estadisticas(limite: int | None = 40) -> dict:
+    """Pipeline horario: estadísticas de los partidos terminados que todavía no las tienen."""
+    st = {"ok": 0, "sin_datos": 0, "error": 0}
+    qs = partidos_sin_estadisticas()
+    for partido in qs[:limite] if limite else qs:
+        try:
+            st["ok" if guardar_estadisticas(partido) else "sin_datos"] += 1
+        except requests.RequestException as exc:
+            logger.warning("ESPN summary %s: %s", partido.pk, exc)
+            st["error"] += 1
+    return st

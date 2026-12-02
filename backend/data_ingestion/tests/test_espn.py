@@ -104,3 +104,53 @@ class CuotasYCopaTests(TestCase):
         self.assertEqual(Partido.objects.count(), 2)
         p = Partido.objects.get(liga="Copa Chile")
         self.assertEqual(p.metricas_avanzadas["ronda"], "Semifinal · ida")
+
+
+class EstadisticasEspnTests(TestCase):
+    RESUMEN = {
+        "header": {"competitions": [{"competitors": [
+            {"homeAway": "home", "team": {"id": "10"}},
+            {"homeAway": "away", "team": {"id": "20"}},
+        ]}]},
+        "boxscore": {"teams": [
+            {"team": {"id": "10"}, "statistics": [{"name": "totalShots", "displayValue": "12"}, {"name": "shotsOnTarget", "displayValue": "5"}, {"name": "possessionPct", "displayValue": "43.4"}]},
+            {"team": {"id": "20"}, "statistics": [{"name": "totalShots", "displayValue": "9"}, {"name": "shotsOnTarget", "displayValue": "2"}, {"name": "possessionPct", "displayValue": "56.6"}]},
+        ]},
+        "keyEvents": [
+            {"scoringPlay": True, "team": {"id": "20"}, "clock": {"displayValue": "90'+7'"}},
+            {"scoringPlay": True, "team": {"id": "10"}, "clock": {"displayValue": "4'"}},
+            {"scoringPlay": False, "team": {"id": "10"}, "clock": {"displayValue": "30'"}},
+        ],
+    }
+
+    def _partido(self, resultado):
+        a = Equipo.objects.create(nombre="A", api_football_id=901)
+        b = Equipo.objects.create(nombre="B", api_football_id=902)
+        return Partido.objects.create(
+            equipo_local=a, equipo_visitante=b, temporada="2024", liga=LIGA_PRINCIPAL,
+            fecha_hora=datetime(2024, 3, 1, tzinfo=timezone.utc), estado=Partido.Estado.FINALIZADO,
+            resultado=resultado, metricas_avanzadas={"espn_id": "55"},
+        )
+
+    def _guardar(self, partido):
+        from unittest.mock import MagicMock, patch
+
+        from data_ingestion.espn import guardar_estadisticas
+
+        resp = MagicMock()
+        resp.json.return_value = self.RESUMEN
+        with patch("data_ingestion.espn.requests.get", return_value=resp):
+            self.assertTrue(guardar_estadisticas(partido))
+        partido.refresh_from_db()
+        return partido.metricas_avanzadas
+
+    def test_guarda_stats_por_lado_y_minutos(self):
+        m = self._guardar(self._partido({"local": 1, "visitante": 1}))
+        self.assertEqual(m["espn_stats"]["local"]["remates"], 12)
+        self.assertEqual(m["espn_stats"]["visitante"]["remates_arco"], 2)
+        self.assertEqual(m["goles_min"], [[4, "L"], [97, "V"]])
+
+    def test_minutos_que_no_cuadran_con_el_marcador_no_se_guardan(self):
+        m = self._guardar(self._partido({"local": 2, "visitante": 1}))
+        self.assertIn("espn_stats", m)
+        self.assertNotIn("goles_min", m)
