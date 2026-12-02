@@ -189,12 +189,18 @@ def _pieza_simulacion(x: dict) -> dict:
 
 def _pieza_recap(g: dict, temporada: dict) -> dict:
     nombre = _nombre_ronda(g["competicion"], g["etiqueta_fecha"])
-    s, n = g["aciertos_seguro"], g["partidos"]
-    emoji = "✅" if s / n >= 0.6 else "😬"
-    lineas = [f"📊 {nombre}: le achuntamos a {s} de {n} con el pronóstico más seguro {emoji}", ""]
+    # Acierto del RESULTADO (1X2), no del "más seguro": la doble oportunidad
+    # acierta ~69% sin modelo alguno (siempre local o empate) y como número
+    # suelto engaña. La temporada va con su regla trivial al lado.
+    s, n = g["aciertos_1x2"], g["partidos"]
+    emoji = "✅" if s / n >= 0.5 else "😬"
+    lineas = [f"📊 {nombre}: le achuntamos al resultado en {s} de {n} partidos {emoji}", ""]
     if temporada.get("partidos"):
+        base = (temporada.get("baseline") or {}).get("acierto_1x2")
+        comparacion = f" (apostar siempre al local: {_pct(base)})" if base is not None else ""
         lineas.append(
-            f"En la temporada vamos con {_pct(temporada['acierto_seguro'])} de acierto en {temporada['partidos']} partidos 📈"
+            f"En la liga vamos con {_pct(temporada['acierto_1x2'])} en el resultado{comparacion}, "
+            f"{temporada['partidos']} partidos 📈"
         )
         lineas.append("")
     lineas += ["Seguimos 💪", _hashtag(g["competicion"])]

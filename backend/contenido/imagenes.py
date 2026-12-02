@@ -230,16 +230,18 @@ def _recap(datos: dict) -> Image.Image:
     s, n = datos["aciertos"], datos["partidos"]
     _pegar_degradado(img, (60, 180, 420, 560), radio=28)
     d.text((240, 300), f"{s}/{n}", font=titulo_f(120), fill=TEXTO, anchor="mm")
-    d.text((240, 390), "aciertos en el", font=semi(24), fill=TEXTO, anchor="mm")
-    d.text((240, 422), "pronóstico más seguro", font=semi(24), fill=TEXTO, anchor="mm")
+    d.text((240, 390), "resultados", font=semi(24), fill=TEXTO, anchor="mm")
+    d.text((240, 422), "acertados", font=semi(24), fill=TEXTO, anchor="mm")
     t = datos.get("temporada") or {}
     if t.get("partidos"):
-        d.text((240, 495), f"Temporada: {round(t['acierto_seguro'] * 100)}%", font=negrita(26), fill=TEXTO, anchor="mm")
-        d.text((240, 527), f"en {t['partidos']} partidos", font=semi(19), fill=TEXTO, anchor="mm")
+        d.text((240, 495), f"Liga: {round(t['acierto_1x2'] * 100)}%", font=negrita(26), fill=TEXTO, anchor="mm")
+        base = (t.get("baseline") or {}).get("acierto_1x2")
+        sub = f"siempre local: {round(base * 100)}%" if base is not None else f"en {t['partidos']} partidos"
+        d.text((240, 527), sub, font=semi(19), fill=TEXTO, anchor="mm")
 
     y = 180
     for item in datos["detalle"][:8]:
-        ok = item["acierto_seguro"]
+        ok = item["acierto_1x2"]
         color = VERDE if ok else ROJO
         d.ellipse((460, y + 9, 484, y + 33), fill=color)
         d.text((472, y + 21), "✓" if ok else "×", font=negrita(17), fill=FONDO, anchor="mm")
