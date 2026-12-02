@@ -173,10 +173,37 @@ class MatchPredictor:
         return probabilidad_cruda
 
     # Peso del modelo al mezclarlo con la probabilidad implícita del mercado.
-    # Con las cuotas guardadas (17 partidos resueltos) modelo y mercado rindieron
-    # parecido (Brier 0.596 vs 0.619, mismo % de acierto), así que se usa la
-    # mezcla equitativa: es la opción más robusta cuando ninguna fuente domina.
-    PESO_MODELO_VS_MERCADO = 0.5
+    # Medido con cuotas de cierre de ESPN (mediana entre casas) en 845 partidos
+    # de liga 2023-26, walk-forward (dic-2026). 1X2, log loss según peso del
+    # modelo: 0 -> 1.0186, 0.15 -> ~1.0184, 0.5 -> 1.0214, 1 -> 1.0328; el peso
+    # elegido con las temporadas anteriores sale 0-0.15. El mercado de cierre
+    # sabe más que el modelo en 1X2. En goles +-2.5 la mezcla 50/50 es la mejor
+    # (0.6868 vs 0.6885 solo mercado y 0.6876 solo modelo).
+    PESO_MODELO_VS_MERCADO = 0.15
+    PESO_MODELO_VS_MERCADO_GOLES = 0.5
+
+    def _cuotas_cierre(self, partido: Partido) -> dict:
+        """Cuotas de cierre de ESPN (mediana entre casas) guardadas en partidos ya jugados."""
+        return partido.metricas_avanzadas.get("cuotas_cierre") or {}
+
+    def probabilidad_over_mercado(self, partido: Partido, linea: float = 2.5) -> float | None:
+        """P(más de `linea`) implícita en las cuotas, sin margen de la casa."""
+        from db_models.models import HistorialCuotas
+
+        cuotas = {}
+        for seleccion in ("OVER", "UNDER"):
+            fila = (
+                HistorialCuotas.objects.filter(partido=partido, mercado=f"OVER_UNDER_{linea}", seleccion=seleccion)
+                .order_by("-capturado_en")
+                .values_list("cuota_back", flat=True)
+                .first()
+            )
+            if not fila and linea == 2.5:
+                fila = (self._cuotas_cierre(partido).get("OU25") or {}).get(seleccion)
+            if not fila or float(fila) <= 1:
+                return None
+            cuotas[seleccion] = 1 / float(fila)
+        return cuotas["OVER"] / (cuotas["OVER"] + cuotas["UNDER"])
 
     def probabilidades_1x2_mercado(self, partido: Partido) -> dict[str, float] | None:
         """Probabilidad implícita 1X2 de las últimas cuotas capturadas, sin margen de la casa."""
@@ -190,7 +217,9 @@ class MatchPredictor:
                 .values_list("cuota_back", flat=True)
                 .first()
             )
-            if not fila or fila <= 1:
+            if not fila:
+                fila = (self._cuotas_cierre(partido).get("1X2") or {}).get(seleccion)
+            if not fila or float(fila) <= 1:
                 return None
             cuotas[seleccion] = 1 / float(fila)
         total = sum(cuotas.values())

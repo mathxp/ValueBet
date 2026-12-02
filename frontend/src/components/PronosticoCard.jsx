@@ -97,7 +97,7 @@ export default function PronosticoCard({ pronostico }) {
           className={`pron-card__fuente ${pronostico.fuente === "modelo+mercado" ? "pron-card__fuente--mercado" : ""}`}
           title={
             pronostico.fuente === "modelo+mercado"
-              ? "Mezcla 50/50 del modelo con las cuotas de las casas de apuestas"
+              ? "Resultado: 85% cuotas de las casas + 15% modelo (el mercado acierta más en 1X2). Goles: mitad y mitad."
               : "Las cuotas se cargan ~24 h antes del partido; hasta entonces es solo el modelo"
           }
         >

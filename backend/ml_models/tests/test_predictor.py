@@ -176,4 +176,20 @@ class ProbabilidadesCombinadasTests(TestCase):
 
         probs, usa_mercado = predictor.probabilidades_1x2_combinadas(self.partido)
         self.assertTrue(usa_mercado)
-        self.assertAlmostEqual(probs["LOCAL"], 0.5 * solo_modelo["LOCAL"] + 0.5 * mercado["LOCAL"], places=6)
+        w = MatchPredictor.PESO_MODELO_VS_MERCADO
+        self.assertAlmostEqual(probs["LOCAL"], w * solo_modelo["LOCAL"] + (1 - w) * mercado["LOCAL"], places=6)
+
+
+class CuotasCierreRespaldoTests(TestCase):
+    def test_usa_cuotas_de_cierre_si_no_hay_historial(self):
+        local = Equipo.objects.create(nombre="L", api_football_id=97001)
+        visita = Equipo.objects.create(nombre="V", api_football_id=97002)
+        partido = Partido.objects.create(
+            equipo_local=local, equipo_visitante=visita, liga="Primera División", temporada="2024",
+            fecha_hora=timezone.now(), estado=Partido.Estado.FINALIZADO,
+            metricas_avanzadas={"cuotas_cierre": {"1X2": {"LOCAL": 2.0, "EMPATE": 4.0, "VISITANTE": 4.0},
+                                                  "OU25": {"OVER": 2.0, "UNDER": 2.0}}},
+        )
+        p = MatchPredictor()
+        self.assertAlmostEqual(p.probabilidades_1x2_mercado(partido)["LOCAL"], 0.5)
+        self.assertAlmostEqual(p.probabilidad_over_mercado(partido, 2.5), 0.5)

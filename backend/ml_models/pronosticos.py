@@ -52,8 +52,8 @@ def etiqueta_fecha(partido: Partido) -> str:
 
 def _probabilidades(predictor: MatchPredictor, partido: Partido, xg: tuple[float, float], rho: float):
     """
-    1X2 del modelo SIN curva de calibración, mezclado 50/50 con el mercado si
-    hay cuotas. Medido walk-forward (dic-2026, liga 2025-26, n=464): la curva
+    1X2 del modelo SIN curva de calibración, mezclado con el mercado si hay
+    cuotas (peso del modelo: MatchPredictor.PESO_MODELO_VS_MERCADO). Medido walk-forward (dic-2026, liga 2025-26, n=464): la curva
     1X2 empeoraba el log loss (1.0154 -> 1.0306); el Dixon-Coles crudo ya está
     calibrado (favorito 60-80%: predice 64%, ocurre 68%).
     """
@@ -65,12 +65,17 @@ def _probabilidades(predictor: MatchPredictor, partido: Partido, xg: tuple[float
     return {s: w * modelo[s] + (1 - w) * mercado[s] for s in SELECCIONES}, True
 
 
-def _prob_over(predictor: MatchPredictor, xg, rho, calibrar: bool = True) -> float:
-    """La curva de goles sí mejora walk-forward (log loss 0.6912 -> 0.6878), por eso se mantiene."""
+def _prob_over(predictor: MatchPredictor, partido: Partido, xg, rho, calibrar: bool = True) -> float:
+    """Modelo (con su curva de goles) mezclado 50/50 con la cuota de más/menos 2.5 si existe."""
     from ml_models.predictor import distribucion_goles_totales, probabilidad_over
 
     cruda = probabilidad_over(distribucion_goles_totales(xg[0], xg[1], rho), 2.5)
-    return predictor._calibrar("OVER_UNDER_2.5", cruda) if calibrar else cruda
+    modelo = predictor._calibrar("OVER_UNDER_2.5", cruda) if calibrar else cruda
+    mercado = predictor.probabilidad_over_mercado(partido, 2.5)
+    if mercado is None:
+        return modelo
+    w = predictor.PESO_MODELO_VS_MERCADO_GOLES
+    return w * modelo + (1 - w) * mercado
 
 
 def calcular_pronostico(
@@ -103,7 +108,7 @@ def calcular_pronostico(
     ganador = max(p1x2, key=p1x2.get)
     # Doble oportunidad que cubre al favorito ("gana o empata"), no "12".
     doble = {"LOCAL": "1X", "VISITANTE": "X2"}.get(ganador) or max(("1X", "X2"), key=dobles.get)
-    p_over = _prob_over(predictor, xg, rho, calibrar)
+    p_over = _prob_over(predictor, partido, xg, rho, calibrar)
 
     resultado = {
         "competicion": nombre_competicion(partido),

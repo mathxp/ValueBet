@@ -73,7 +73,7 @@ def _estado(status: dict) -> str:
 def _americana_a_decimal(valor) -> Decimal | None:
     """'+285' -> 3.85 ; '-120' -> 1.833. None si no es una cuota válida."""
     try:
-        v = int(str(valor).replace("+", ""))
+        v = int(float(str(valor).replace("+", "")))  # ESPN manda "+285", -120 o 240.0
     except (TypeError, ValueError):
         return None
     if v == 0:
@@ -323,7 +323,42 @@ def estadisticas_partido(espn_id: str, liga: str) -> dict | None:
         minuto = _minuto(k.get("clock"))
         if lado and minuto is not None:
             goles.append([minuto, "L" if lado == "local" else "V"])
-    return {"espn_stats": stats, "goles_min": sorted(goles)}
+    return {"espn_stats": stats, "goles_min": sorted(goles), "cuotas_cierre": cuotas_cierre(data)}
+
+
+def cuotas_cierre(data: dict) -> dict | None:
+    """
+    Mediana entre casas de la cuota de cierre (antes del pitazo) de 1X2 y de
+    más/menos 2.5 goles, desde el bloque "odds" del summary de ESPN (Bet365,
+    ESPN BET, DraftKings, Unibet... según la temporada). Se excluyen las
+    cuotas en vivo ("Live Odds"): son de partido empezado (leakage).
+    """
+    from statistics import median
+
+    l, e, v, over, under = [], [], [], [], []
+    for o in data.get("odds") or []:
+        if "live" in ((o.get("provider") or {}).get("name") or "").lower():
+            continue
+        trio = [
+            _americana_a_decimal((o.get("homeTeamOdds") or {}).get("moneyLine")),
+            _americana_a_decimal((o.get("drawOdds") or {}).get("moneyLine")),
+            _americana_a_decimal((o.get("awayTeamOdds") or {}).get("moneyLine")),
+        ]
+        if all(trio):
+            l.append(float(trio[0]))
+            e.append(float(trio[1]))
+            v.append(float(trio[2]))
+        if o.get("overUnder") == 2.5:
+            ov, un = _americana_a_decimal(o.get("overOdds")), _americana_a_decimal(o.get("underOdds"))
+            if ov and un:
+                over.append(float(ov))
+                under.append(float(un))
+    if not l:
+        return None
+    resultado = {"1X2": {"LOCAL": median(l), "EMPATE": median(e), "VISITANTE": median(v)}, "casas": len(l)}
+    if over:
+        resultado["OU25"] = {"OVER": median(over), "UNDER": median(under)}
+    return resultado
 
 
 def guardar_estadisticas(partido: Partido) -> bool:
@@ -335,6 +370,8 @@ def guardar_estadisticas(partido: Partido) -> bool:
         return False
     metricas = dict(partido.metricas_avanzadas)
     metricas["espn_stats"] = datos["espn_stats"]
+    if datos.get("cuotas_cierre"):
+        metricas["cuotas_cierre"] = datos["cuotas_cierre"]
     # Los minutos solo se guardan si cuadran con el marcador (autogoles mal atribuidos, etc.).
     marcador = (partido.resultado.get("local"), partido.resultado.get("visitante"))
     conteo = (sum(g[1] == "L" for g in datos["goles_min"]), sum(g[1] == "V" for g in datos["goles_min"]))
@@ -347,10 +384,10 @@ def guardar_estadisticas(partido: Partido) -> bool:
     return True
 
 
-def partidos_sin_estadisticas():
+def partidos_sin_estadisticas(clave: str = "espn_stats"):
     return (
         Partido.objects.filter(estado=Partido.Estado.FINALIZADO, metricas_avanzadas__has_key="espn_id")
-        .exclude(metricas_avanzadas__has_key="espn_stats")
+        .exclude(metricas_avanzadas__has_key=clave)
         .only("id", "liga", "resultado", "metricas_avanzadas")
         .order_by("-fecha_hora")
     )

@@ -154,3 +154,34 @@ class EstadisticasEspnTests(TestCase):
         m = self._guardar(self._partido({"local": 2, "visitante": 1}))
         self.assertIn("espn_stats", m)
         self.assertNotIn("goles_min", m)
+
+
+class CuotasCierreTests(TestCase):
+    def test_mediana_entre_casas_sin_cuotas_en_vivo(self):
+        from data_ingestion.espn import cuotas_cierre
+
+        def casa(nombre, l, e, v, over=None, under=None):
+            return {
+                "provider": {"name": nombre},
+                "homeTeamOdds": {"moneyLine": l},
+                "drawOdds": {"moneyLine": e},
+                "awayTeamOdds": {"moneyLine": v},
+                **({"overUnder": 2.5, "overOdds": over, "underOdds": under} if over else {}),
+            }
+
+        data = {"odds": [
+            casa("Bet365", -110, 250.0, 320, 115.0, -150),
+            casa("Unibet", 100, 240, 300),
+            casa("Titanbets", -120, 260, 340),
+            casa("ESPN BET - Live Odds", 900, 900, 900),
+        ]}
+        c = cuotas_cierre(data)
+        self.assertEqual(c["casas"], 3)
+        self.assertAlmostEqual(c["1X2"]["LOCAL"], 1.909, places=3)  # mediana de 1.909 / 2.0 / 1.833
+        self.assertAlmostEqual(c["1X2"]["EMPATE"], 3.5)
+        self.assertAlmostEqual(c["OU25"]["OVER"], 2.15)
+
+    def test_sin_cuotas(self):
+        from data_ingestion.espn import cuotas_cierre
+
+        self.assertIsNone(cuotas_cierre({"odds": []}))
