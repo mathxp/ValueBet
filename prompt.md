@@ -91,9 +91,10 @@ Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/
 > - **Techo del 1X2 y el empate** (walk-forward 2023-26, n=932, modelo con remates): el favorito
 >   del modelo nunca es el empate (predice L/E/V 84/0/16% vs real 46/22/32%); acierta 90% de las
 >   victorias locales, 24% de las visitas y 0% de los empates. La probabilidad de empate SÍ está
->   calibrada (media 22.5% vs 22.1% real; buckets 18.7->20.0, 22.0->21.7, 25.3->23.4) pero casi
->   nunca pasa de 27% (14 de 932), así que no sirve ni para elegir empate (umbral 26/28/30%: 48.4/
->   48.9/48.9% vs argmax 48.9%) ni para marcar "partido parejo". `backtest_modelo` imprime y guarda
+>   calibrada (media 22.5% vs 22.1% real). No sirve para ELEGIR empate (umbral 26/28/30%: 48.4/
+>   48.9/48.9% vs argmax 48.9%), pero sí para avisar: en el backtest completo (n=1148), con empate
+>   del modelo >= 27% el empate ocurrió 33.3% (n=96) vs 23.2% general -> `partido_parejo` en
+>   /api/pronosticos/ y etiqueta "Partido parejo" en la tarjeta. `backtest_modelo` imprime y guarda
 >   la matriz de confusión (`ResultadoBacktest.detalle`); el panel muestra el acierto por resultado.
 > - **Segmentos**: en el cuartil más parejo el acierto es 38.6% (muy claro: 63.1%); los remates
 >   mejoran justo más ese cuartil (log loss 1.0915 -> 1.0805) que el resto.

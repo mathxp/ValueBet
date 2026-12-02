@@ -117,6 +117,15 @@ export default function PronosticoCard({ pronostico }) {
         </div>
       </div>
 
+      {pronostico.partido_parejo && (
+        <p
+          className="pron-card__parejo"
+          title="Cuando el modelo da 27% o más de empate, en el historial terminó empatado 1 de cada 3 partidos (promedio de la liga: 1 de cada 4)."
+        >
+          ⚖️ Partido parejo: buena chance de empate
+        </p>
+      )}
+
       <div className="pron-barra" role="img" aria-label={`Local ${pct(p.LOCAL)}, empate ${pct(p.EMPATE)}, visita ${pct(p.VISITANTE)}`}>
         <div className="pron-barra__seg pron-barra__seg--local" style={{ flexGrow: p.LOCAL }}>
           {pct(p.LOCAL)}

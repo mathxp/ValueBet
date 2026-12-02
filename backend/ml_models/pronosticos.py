@@ -16,6 +16,10 @@ from db_models.models import Partido, PronosticoRegistrado
 from ml_models.predictor import MatchPredictor, probabilidades_1x2_por_poisson, simular_partido
 
 VENTANA_DIAS = 21
+# Backtest walk-forward 2022-26 (n=1148): cuando el modelo (sin mercado) da
+# empate >= 27%, el empate ocurrió 33.3% de las veces (n=96) vs 23.2% general.
+# El empate casi nunca es el más probable de los tres, pero esto sí es señal.
+UMBRAL_PARTIDO_PAREJO = 0.27
 SELECCIONES = ("LOCAL", "EMPATE", "VISITANTE")
 COMPETICION_POR_LIGA = {"Primera División": "Liga de Primera"}
 
@@ -90,6 +94,7 @@ def calcular_pronostico(
         rho = partido.metricas_avanzadas.get("dc_rho", 0.0)
 
     p1x2, usa_mercado = _probabilidades(predictor, partido, xg, rho)
+    empate_modelo = probabilidades_1x2_por_poisson(xg[0], xg[1], rho)["EMPATE"]
     dobles = {
         "1X": p1x2["LOCAL"] + p1x2["EMPATE"],
         "X2": p1x2["EMPATE"] + p1x2["VISITANTE"],
@@ -107,6 +112,7 @@ def calcular_pronostico(
         "xg_visitante": round(xg[1], 2),
         "probabilidades": {k: round(v, 4) for k, v in p1x2.items()},
         "fuente": "modelo+mercado" if usa_mercado else "modelo",
+        "partido_parejo": empate_modelo >= UMBRAL_PARTIDO_PAREJO,
         "pronostico": {"mercado": "1X2", "seleccion": ganador, "probabilidad": round(p1x2[ganador], 4)},
         "doble_oportunidad": {"mercado": "DOBLE_OPORTUNIDAD", "seleccion": doble, "probabilidad": round(dobles[doble], 4)},
         "goles": {

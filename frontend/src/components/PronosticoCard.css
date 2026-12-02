@@ -392,3 +392,15 @@
 .pron-sim__extras strong {
   color: var(--text-primary);
 }
+
+.pron-card__parejo {
+  margin: 0;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
