@@ -78,6 +78,58 @@ def _prob_over(predictor: MatchPredictor, partido: Partido, xg, rho, calibrar: b
     return w * modelo + (1 - w) * mercado
 
 
+def _cuotas_actuales(partido: Partido) -> dict[tuple[str, str], float]:
+    """Última cuota capturada de 1X2 y +-2.5; si no hay, la de cierre de ESPN (partido ya jugado)."""
+    from db_models.models import HistorialCuotas
+
+    cuotas = {}
+    filas = (
+        HistorialCuotas.objects.filter(partido=partido, mercado__in=("1X2", "OVER_UNDER_2.5"))
+        .order_by("-capturado_en")
+        .values_list("mercado", "seleccion", "cuota_back")
+    )
+    for mercado, seleccion, cuota in filas:
+        cuotas.setdefault((mercado, seleccion), float(cuota))
+    cierre = partido.metricas_avanzadas.get("cuotas_cierre") or {}
+    for mercado, clave in (("1X2", "1X2"), ("OVER_UNDER_2.5", "OU25")):
+        for seleccion, cuota in (cierre.get(clave) or {}).items():
+            cuotas.setdefault((mercado, seleccion), float(cuota))
+    return cuotas
+
+
+def evaluar_valor(partido: Partido, p1x2: dict[str, float], p_over: float) -> dict:
+    """
+    ¿Alguna selección tiene valor con la probabilidad PUBLICADA (modelo +
+    mercado) y la cuota actual? Mismas reglas que el scanner (EV >= mínimo,
+    Kelly > 0, probabilidad >= PROBABILIDAD_MINIMA_SELECCION). Que lo más
+    probable no tenga valor es lo normal: la tarjeta lo dice para que el
+    pronóstico no se lea como recomendación de apuesta.
+    """
+    from django.conf import settings
+
+    from trading_engine.risk_manager import evaluar_apuesta
+
+    cuotas = _cuotas_actuales(partido)
+    probs = {("1X2", s): p for s, p in p1x2.items()}
+    probs[("OVER_UNDER_2.5", "OVER")] = p_over
+    probs[("OVER_UNDER_2.5", "UNDER")] = 1 - p_over
+    candidatas = []
+    for clave, p in probs.items():
+        cuota = cuotas.get(clave)
+        if not cuota or cuota <= 1:
+            continue
+        ev = p * cuota - 1
+        ev_ok = p >= settings.PROBABILIDAD_MINIMA_SELECCION and evaluar_apuesta(
+            probabilidad_modelo=p, cuota_decimal=cuota, bankroll=1000
+        ).es_apuesta_de_valor
+        candidatas.append({"mercado": clave[0], "seleccion": clave[1], "probabilidad": round(p, 4),
+                           "cuota": cuota, "ev": round(ev, 4), "valor": bool(ev_ok)})
+    if not candidatas:
+        return {"con_cuotas": False, "hay_valor": False, "mejor": None}
+    mejor = max(candidatas, key=lambda c: (c["valor"], c["ev"]))
+    return {"con_cuotas": True, "hay_valor": mejor["valor"], "mejor": mejor}
+
+
 def calcular_pronostico(
     partido: Partido,
     predictor: MatchPredictor,
@@ -85,6 +137,7 @@ def calcular_pronostico(
     rho=None,
     con_simulacion: bool = True,
     calibrar: bool = True,
+    con_valor: bool | None = None,
 ) -> dict | None:
     """
     None si no hay goles esperados (equipo sin historial suficiente).
@@ -128,6 +181,9 @@ def calcular_pronostico(
     }
     if con_simulacion:
         resultado["simulacion"] = simular_partido(xg[0], xg[1], rho=rho, semilla=partido.id)
+    # Por defecto solo en la vista (con simulación): el registro y la reconstrucción no lo usan.
+    if con_simulacion if con_valor is None else con_valor:
+        resultado["valor"] = evaluar_valor(partido, p1x2, p_over)
     return resultado
 
 

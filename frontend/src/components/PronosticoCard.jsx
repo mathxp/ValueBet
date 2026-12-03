@@ -25,6 +25,30 @@ function Pick({ titulo, pron, partido, destacado }) {
 
 const miles = (n) => n.toLocaleString("es-CL");
 
+// El pronóstico es lo más probable; una apuesta solo conviene si la cuota paga
+// más de lo que vale (probabilidad × cuota > 1). Sin esto la tarjeta se lee
+// como recomendación de apuesta.
+function AvisoValor({ valor, partido }) {
+  if (!valor?.con_cuotas) return null;
+  const m = valor.mejor;
+  const ev = `${m.ev >= 0 ? "+" : ""}${Math.round(m.ev * 100)}%`;
+  if (valor.hay_valor) {
+    return (
+      <p className="pron-valor pron-valor--si" title="Probabilidad publicada × cuota actual, con las reglas del scanner. Ojo: en el backtest las value bets no le ganaron a la cuota de cierre.">
+        💰 Con valor: {etiquetaPronostico(m, partido)} a {m.cuota.toFixed(2)} (EV {ev})
+      </p>
+    );
+  }
+  return (
+    <p
+      className="pron-valor"
+      title={`Ninguna cuota paga más de lo que vale. La mejor: ${etiquetaPronostico(m, partido)} a ${m.cuota.toFixed(2)}, valor esperado ${ev}.`}
+    >
+      Pronóstico, no recomendación de apuesta: ninguna cuota tiene valor
+    </p>
+  );
+}
+
 function Simulacion({ sim, partido }) {
   const n = sim.simulaciones;
   const max = Math.max(...sim.marcadores_frecuentes.map((m) => m.veces));
@@ -148,6 +172,8 @@ export default function PronosticoCard({ pronostico }) {
         <Pick titulo="Resultado" pron={pronostico.pronostico} partido={partido} />
         <Pick titulo="Goles" pron={pronostico.goles} partido={partido} />
       </div>
+
+      <AvisoValor valor={pronostico.valor} partido={partido} />
 
       {pronostico.simulacion && (
         <>

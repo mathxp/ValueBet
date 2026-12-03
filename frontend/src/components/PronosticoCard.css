@@ -393,6 +393,23 @@
   color: var(--text-primary);
 }
 
+.pron-valor {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  text-align: center;
+}
+
+.pron-valor--si {
+  font-weight: 700;
+  color: var(--text-primary);
+  border-style: solid;
+}
+
 .pron-card__parejo {
   margin: 0;
   align-self: flex-start;

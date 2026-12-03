@@ -20,6 +20,45 @@ def _partido(local, visita, dias, estado=Partido.Estado.FINALIZADO, resultado=No
     )
 
 
+class ValorTests(TestCase):
+    def setUp(self):
+        a = Equipo.objects.create(nombre="A", api_football_id=95101)
+        b = Equipo.objects.create(nombre="B", api_football_id=95102)
+        self.p = _partido(a, b, 1, estado=Partido.Estado.PROGRAMADO)
+
+    def _cuotas(self, cuotas):
+        from db_models.models import HistorialCuotas
+
+        for (mercado, sel), c in cuotas.items():
+            HistorialCuotas.objects.create(partido=self.p, origen="test", mercado=mercado, seleccion=sel, cuota_back=c)
+
+    def test_sin_cuotas(self):
+        from ml_models.pronosticos import evaluar_valor
+
+        v = evaluar_valor(self.p, {"LOCAL": 0.39, "EMPATE": 0.27, "VISITANTE": 0.34}, 0.5)
+        self.assertEqual(v, {"con_cuotas": False, "hay_valor": False, "mejor": None})
+
+    def test_partido_parejo_sin_valor(self):
+        from ml_models.pronosticos import evaluar_valor
+
+        self._cuotas({("1X2", "LOCAL"): 2.45, ("1X2", "EMPATE"): 3.35, ("1X2", "VISITANTE"): 2.85,
+                        ("OVER_UNDER_2.5", "OVER"): 1.909, ("OVER_UNDER_2.5", "UNDER"): 1.8})
+        v = evaluar_valor(self.p, {"LOCAL": 0.386, "EMPATE": 0.272, "VISITANTE": 0.342}, 0.505)
+        self.assertTrue(v["con_cuotas"])
+        self.assertFalse(v["hay_valor"])
+        self.assertLess(v["mejor"]["ev"], 0.05)
+
+    def test_con_valor_y_minimo_de_probabilidad(self):
+        from ml_models.pronosticos import evaluar_valor
+
+        # VISITANTE tiene EV +20% pero 30% < 40% de probabilidad mínima: no cuenta.
+        self._cuotas({("1X2", "LOCAL"): 2.2, ("1X2", "VISITANTE"): 4.0})
+        v = evaluar_valor(self.p, {"LOCAL": 0.50, "EMPATE": 0.20, "VISITANTE": 0.30}, 0.5)
+        self.assertTrue(v["hay_valor"])
+        self.assertEqual((v["mejor"]["seleccion"], v["mejor"]["cuota"]), ("LOCAL", 2.2))
+        self.assertAlmostEqual(v["mejor"]["ev"], 0.10)
+
+
 class PronosticosTests(TestCase):
     def setUp(self):
         self.a = Equipo.objects.create(nombre="A", api_football_id=95001)
