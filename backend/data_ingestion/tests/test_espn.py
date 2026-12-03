@@ -185,3 +185,68 @@ class CuotasCierreTests(TestCase):
         from data_ingestion.espn import cuotas_cierre
 
         self.assertIsNone(cuotas_cierre({"odds": []}))
+
+
+class CuotasAperturaTests(TestCase):
+    @staticmethod
+    def _formato_2024(nombre, l, e, v, over="-105", under="-130", total="2.5"):
+        def ml(x):
+            return {"open": {"moneyLine": {"american": x}}, "moneyLine": 999}
+
+        return {
+            "provider": {"name": nombre},
+            "homeTeamOdds": ml(l),
+            "awayTeamOdds": ml(v),
+            "drawOdds": {"moneyLine": 999},
+            "open": {
+                "draw": {"american": e},
+                "over": {"american": over},
+                "under": {"american": under},
+                "total": {"american": total},
+            },
+        }
+
+    def test_formato_open_2023_2025_mediana_y_sin_live(self):
+        from data_ingestion.espn import cuotas_apertura
+
+        data = {"odds": [
+            self._formato_2024("ESPN BET", "-115", "+220", "+270"),
+            self._formato_2024("Unibet", "+100", "+240", "+300", total="2.25"),
+            self._formato_2024("Caesars", "-120", "+230", "+280"),
+            self._formato_2024("ESPN BET - Live Odds", "+5000", "+5000", "+5000"),
+        ]}
+        c = cuotas_apertura(data)
+        self.assertEqual(c["casas"], 3)
+        self.assertAlmostEqual(c["1X2"]["LOCAL"], 1.87, places=3)  # mediana de 1.87 / 2.0 / 1.833
+        self.assertAlmostEqual(c["1X2"]["EMPATE"], 3.3)
+        self.assertAlmostEqual(c["1X2"]["VISITANTE"], 3.8)
+        # Unibet abrió con línea 2.25: no cuenta para el OU 2.5.
+        self.assertAlmostEqual(c["OU25"]["OVER"], 1.952, places=3)
+
+    def test_formato_draftkings_2026(self):
+        from data_ingestion.espn import cuotas_apertura
+
+        data = {"odds": [{
+            "provider": {"name": "DraftKings"},
+            "homeTeamOdds": {"moneyLine": 290},
+            "moneyline": {
+                "home": {"open": {"odds": "+265"}, "close": {"odds": "+290"}},
+                "away": {"open": {"odds": "-105"}, "close": {"odds": "-105"}},
+                "draw": {"open": {"odds": "+235"}, "close": {"odds": "+235"}},
+            },
+            "total": {
+                "over": {"open": {"line": "o2.5", "odds": "-105"}},
+                "under": {"open": {"line": "u2.5", "odds": "-140"}},
+            },
+        }]}
+        c = cuotas_apertura(data)
+        self.assertEqual(c["1X2"], {"LOCAL": 3.65, "EMPATE": 3.35, "VISITANTE": 1.952})
+        self.assertAlmostEqual(c["OU25"]["UNDER"], 1.714, places=3)
+
+    def test_sin_apertura_2022(self):
+        from data_ingestion.espn import cuotas_apertura
+
+        solo_cierre = {"provider": {"name": "Bet365"}, "homeTeamOdds": {"moneyLine": -110},
+                       "drawOdds": {"moneyLine": 250}, "awayTeamOdds": {"moneyLine": 320},
+                       "current": {"draw": {"american": "+250"}}}
+        self.assertIsNone(cuotas_apertura({"odds": [solo_cierre]}))

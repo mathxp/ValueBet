@@ -21,10 +21,18 @@ class Command(BaseCommand):
         parser.add_argument(
             "--cuotas", action="store_true", help="Rehace los partidos que todavía no tienen cuotas_cierre."
         )
+        parser.add_argument(
+            "--apertura",
+            action="store_true",
+            help="Rehace los partidos desde 2023 que no tienen cuotas_apertura (ESPN no las trae para 2022).",
+        )
         parser.add_argument("--pausa", type=float, default=0.2, help="Segundos entre consultas (cortesía con ESPN).")
 
-    def handle(self, *args, pausa, cuotas, **options):
-        pendientes = list(partidos_sin_estadisticas("cuotas_cierre" if cuotas else "espn_stats"))
+    def handle(self, *args, pausa, cuotas, apertura, **options):
+        if apertura:
+            pendientes = list(partidos_sin_estadisticas("cuotas_apertura").filter(fecha_hora__year__gte=2023))
+        else:
+            pendientes = list(partidos_sin_estadisticas("cuotas_cierre" if cuotas else "espn_stats"))
         self.stdout.write(f"{len(pendientes)} partidos sin estadísticas")
         ok = sin = err = 0
         for i, partido in enumerate(pendientes, 1):

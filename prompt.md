@@ -110,8 +110,21 @@ Todo vive en `backend/ml_models/pipelines/team_ratings.py` y `backend/ml_models/
 >   50/50 es la mejor (0.6868). ROI de las value bets contra la cuota de cierre (backtest completo,
 >   stake fijo, reglas del scanner): 1X2 -4.5%, goles +1.4%, total -1.4% (+-5%) -> sin ventaja
 >   comprobada (apostar al azar pierde ~8%). Subir el EV mínimo empeora (EV>=10%: -4.4%; los
->   "edges" grandes son errores del modelo). Se muestra en el Dashboard. Pendiente: probar contra
->   la cuota de APERTURA (menos eficiente).
+>   "edges" grandes son errores del modelo). Se muestra en el Dashboard.
+> - **Contra la cuota de APERTURA** (`cuotas_apertura`, bloques "open" del summary de ESPN;
+>   `backfill_estadisticas_espn --apertura`). Cobertura: 2022 nada, 2023 casi nada, 2024-26 sí,
+>   pero desde 2025 es UNA sola casa (ESPN BET 2025, DraftKings 2026) con margen ~9-10%. 628
+>   partidos con 1X2 de apertura y cierre, 512 con OU 2.5. Log loss 1X2: modelo 1.0143, apertura
+>   1.0094, cierre 0.9994 (el peso elegido con temporadas anteriores no le gana a la apertura sola
+>   fuera de muestra). Goles: modelo 0.6844 < apertura 0.6919 ~ cierre 0.6836 (el modelo le gana
+>   a la apertura en 2024 y 2026, pierde en 2025 n=67). La línea SÍ se mueve hacia el modelo:
+>   (cierre-apertura) ~ (modelo-apertura) pendiente +0.11 +-0.01 en 1X2 y +0.29 +-0.03 en goles.
+>   CLV de las value bets tomadas a la apertura (reglas del scanner, modelo crudo): 1X2 -5.1%
+>   +-1.1% y goles -2.4% +-1.0%, contra -8.9% / -7.6% de apostar cualquier selección -> el modelo
+>   elige el lado bueno (+4-5 pts de CLV) pero no alcanza a pagar el margen de la casa que abre.
+>   ROI realizado: 1X2 -3.0% +-9.6% (n=154), goles +20% +-10% (n=88, ruido: el CLV dice ~-2%).
+>   Conclusión: sin ventaja apostando temprano con estas casas; solo tendría sentido en una casa
+>   que abra con margen <~5% en goles. No se muestra en el Dashboard.
 > - **Calibración**: 1X2 ya NO usa curva (`MERCADOS_VALIDADOS_SIN_CURVA`): medida walk-forward la
 >   curva empeoraba el log loss (1.0075 -> 1.0153) y el Dixon-Coles crudo sale calibrado (favorito
 >   60-80%: predice 64%, ocurre 68%). La sobreconfianza de la sección 10 era del modelo viejo.

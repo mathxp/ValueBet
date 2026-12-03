@@ -323,7 +323,12 @@ def estadisticas_partido(espn_id: str, liga: str) -> dict | None:
         minuto = _minuto(k.get("clock"))
         if lado and minuto is not None:
             goles.append([minuto, "L" if lado == "local" else "V"])
-    return {"espn_stats": stats, "goles_min": sorted(goles), "cuotas_cierre": cuotas_cierre(data)}
+    return {
+        "espn_stats": stats,
+        "goles_min": sorted(goles),
+        "cuotas_cierre": cuotas_cierre(data),
+        "cuotas_apertura": cuotas_apertura(data),
+    }
 
 
 def cuotas_cierre(data: dict) -> dict | None:
@@ -333,8 +338,6 @@ def cuotas_cierre(data: dict) -> dict | None:
     ESPN BET, DraftKings, Unibet... según la temporada). Se excluyen las
     cuotas en vivo ("Live Odds"): son de partido empezado (leakage).
     """
-    from statistics import median
-
     l, e, v, over, under = [], [], [], [], []
     for o in data.get("odds") or []:
         if "live" in ((o.get("provider") or {}).get("name") or "").lower():
@@ -353,12 +356,67 @@ def cuotas_cierre(data: dict) -> dict | None:
             if ov and un:
                 over.append(float(ov))
                 under.append(float(un))
+    return _medianas(l, e, v, over, under)
+
+
+def _medianas(l, e, v, over, under) -> dict | None:
+    from statistics import median
+
     if not l:
         return None
     resultado = {"1X2": {"LOCAL": median(l), "EMPATE": median(e), "VISITANTE": median(v)}, "casas": len(l)}
     if over:
         resultado["OU25"] = {"OVER": median(over), "UNDER": median(under)}
     return resultado
+
+
+def _apertura_casa(o: dict) -> tuple[list, list]:
+    """
+    ([local, empate, visita], [over, under]) de apertura de una casa, en
+    decimal; listas vacías si la casa no los trae. ESPN usa dos formatos:
+      2023-2025 (ESPN BET, Caesars...): homeTeamOdds.open.moneyLine.american,
+        open.draw / open.over / open.under / open.total (línea) en el bloque.
+      2026 (DraftKings): moneyline.{home,draw,away}.open.odds y
+        total.{over,under}.open = {"line": "o2.5", "odds": "-105"}.
+    """
+    am = _americana_a_decimal
+    top = o.get("open") or {}
+    trio = [
+        am(((o.get("homeTeamOdds") or {}).get("open") or {}).get("moneyLine", {}).get("american")),
+        am((top.get("draw") or {}).get("american")),
+        am(((o.get("awayTeamOdds") or {}).get("open") or {}).get("moneyLine", {}).get("american")),
+    ]
+    ou = []
+    if (top.get("total") or {}).get("american") == "2.5":
+        ou = [am((top.get("over") or {}).get("american")), am((top.get("under") or {}).get("american"))]
+    if not all(trio):
+        ml = o.get("moneyline") or {}
+        trio = [am(((ml.get(k) or {}).get("open") or {}).get("odds")) for k in ("home", "draw", "away")]
+    if not ou or not all(ou):
+        tot = o.get("total") or {}
+        ov, un = ((tot.get("over") or {}).get("open") or {}), ((tot.get("under") or {}).get("open") or {})
+        ou = [am(ov.get("odds")), am(un.get("odds"))] if ov.get("line") == "o2.5" and un.get("line") == "u2.5" else []
+    return ([float(x) for x in trio] if all(trio) else [], [float(x) for x in ou] if ou and all(ou) else [])
+
+
+def cuotas_apertura(data: dict) -> dict | None:
+    """
+    Igual que cuotas_cierre pero con la primera cuota publicada por cada casa
+    (bloques "open" del summary). ESPN la trae desde fines de 2023; 2022 no.
+    """
+    l, e, v, over, under = [], [], [], [], []
+    for o in data.get("odds") or []:
+        if "live" in ((o.get("provider") or {}).get("name") or "").lower():
+            continue
+        trio, ou = _apertura_casa(o)
+        if trio:
+            l.append(trio[0])
+            e.append(trio[1])
+            v.append(trio[2])
+        if ou:
+            over.append(ou[0])
+            under.append(ou[1])
+    return _medianas(l, e, v, over, under)
 
 
 def guardar_estadisticas(partido: Partido) -> bool:
@@ -370,8 +428,9 @@ def guardar_estadisticas(partido: Partido) -> bool:
         return False
     metricas = dict(partido.metricas_avanzadas)
     metricas["espn_stats"] = datos["espn_stats"]
-    if datos.get("cuotas_cierre"):
-        metricas["cuotas_cierre"] = datos["cuotas_cierre"]
+    for clave in ("cuotas_cierre", "cuotas_apertura"):
+        if datos.get(clave):
+            metricas[clave] = datos[clave]
     # Los minutos solo se guardan si cuadran con el marcador (autogoles mal atribuidos, etc.).
     marcador = (partido.resultado.get("local"), partido.resultado.get("visitante"))
     conteo = (sum(g[1] == "L" for g in datos["goles_min"]), sum(g[1] == "V" for g in datos["goles_min"]))
